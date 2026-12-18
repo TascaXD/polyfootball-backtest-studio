@@ -3,3 +3,7 @@ ia/**/FONTES.md
 ia/**/privado/
 __pycache__/
 .env
+
+.venv/
+.pytest_cache/
+.hypothesis/
