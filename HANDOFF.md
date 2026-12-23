@@ -9,6 +9,6 @@
 - Fontes e histórico anterior estão em ia/retomada/PLAN.md e ia/retomada/HANDOFF.md local.
 - Validação inclui pytest, Ruff, testes de renderização e build do frontend.
 - Navegador integrado não alcançou o servidor local durante esta sessão. Validação visual pendente.
-- Próxima ação é validar o fluxo visual no computador e mapear campos adicionais com dados disponíveis.
+- Corrigida a validação de origem para a porta local alternativa. JS e CSS retornaram HTTP 200 em teste.
 - Inicializador agora reutiliza instâncias identificadas e procura outra porta se 8000 estiver ocupada.
 - Testes de conflito de porta e reabertura passaram. Nenhum serviço desconhecido é encerrado.

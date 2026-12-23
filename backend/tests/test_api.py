@@ -9,6 +9,14 @@ from backend.app import main
 from backend.tests.test_simulator import fixture
 
 
+def test_local_origin_on_fallback_port_is_allowed():
+    client = TestClient(main.app, base_url='http://127.0.0.1:8001')
+    assert client.get('/api/health', headers={'Origin': 'http://127.0.0.1:8001'}).status_code == 200
+    assert client.get('/api/health', headers={'Origin': 'http://127.0.0.1:8002'}).status_code == 403
+    assert client.get('/api/health', headers={'Origin': 'https://example.org'}).status_code == 403
+    assert client.get('http://example.org/api/health', headers={'Origin': 'http://example.org'}).status_code == 400
+
+
 def test_catalog_exposes_only_identifier_statistics_by_provider(tmp_path, monkeypatch):
     archive = replace(fixture(), statistics=(
         SimpleNamespace(provider='fonte', field='shots'),

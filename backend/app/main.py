@@ -96,9 +96,11 @@ def coverage_for_strategy(config: Strategy):
 @app.middleware('http')
 async def restrict_browser_origin(request: Request, call_next):
     origin = request.headers.get('origin')
-    allowed = {'http://localhost:8000', 'http://127.0.0.1:8000',
-               'http://localhost:5173', 'http://127.0.0.1:5173'}
-    if origin and origin not in allowed:
+    # The launcher may select a different local port. Accept the request's own
+    # origin, with TrustedHostMiddleware still validating the destination host.
+    same_origin = f'{request.url.scheme}://{request.url.netloc}'
+    dev_origins = {'http://localhost:5173', 'http://127.0.0.1:5173'}
+    if origin and origin != same_origin and origin not in dev_origins:
         return JSONResponse({'detail': 'Origem não autorizada'}, status_code=403)
     return await call_next(request)
 
