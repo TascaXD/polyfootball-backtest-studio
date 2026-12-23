@@ -1,0 +1,45 @@
+from io import BytesIO
+
+from fastapi.testclient import TestClient
+from openpyxl import load_workbook
+
+from backend.app import main
+from backend.tests.test_simulator import fixture
+
+
+def test_run_reports_exports_and_import(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, 'RUNS', tmp_path / 'runs')
+    monkeypatch.setattr(main, 'STRATEGIES', tmp_path / 'strategies')
+    monkeypatch.setattr(main, 'REALIZED', tmp_path / 'realized')
+    monkeypatch.setattr(main, '_archive', fixture)
+    client = TestClient(main.app, base_url='http://127.0.0.1:8000')
+    result = client.post('/api/backtests', json={'spread_pct': 0})
+    assert result.status_code == 200, result.text
+    body = result.json()
+    identifier = body['id']
+    assert body['summary']['total_bets'] == 1
+    assert client.get(f'/api/backtests/{identifier}').json()['summary'] == body['summary']
+    assert client.get('/api/backtests').json()[0]['id'] == identifier
+    preview = client.post(f'/api/backtests/{identifier}/preview', json={'minute': {'min': 50}})
+    assert preview.status_code == 200
+    assert preview.json()['summary']['total_bets'] == 0
+    assert client.get(f'/api/backtests/{identifier}/cross?field1=minute&field2=score').status_code == 200
+    bands = client.get(f'/api/backtests/{identifier}/breakdown?field=odd&width=0.1').json()['rows']
+    assert bands[0]['filter'] == {'min': 2.0, 'max': 2.1}
+    assert client.post(f'/api/backtests/{identifier}/audit-payload').status_code == 200
+    assert client.post('/api/portfolio', json={'ids': [identifier]}).status_code == 200
+    excel = client.get(f'/api/backtests/{identifier}/export?format=xlsx')
+    assert excel.status_code == 200
+    book = load_workbook(BytesIO(excel.content), read_only=True)
+    assert book.sheetnames == ['Resumo', 'Operações', 'Segmentações']
+    book.close()
+    assert client.get(f'/api/backtests/{identifier}/export?format=csv').status_code == 200
+    item = client.post('/api/strategies', json={'name': 'Teste'}).json()
+    assert client.get('/api/strategies').json()[0] == item
+    upload = client.post('/api/realized/import?currency=BRL',
+                         content=b'bot;stake;netPl;PL;commission\nA;10;2;3;1\n')
+    assert upload.status_code == 200, upload.text
+    assert upload.json()['summary']['profit'] == 2
+    assert client.get(f"/api/realized/{upload.json()['id']}").status_code == 200
+    assert client.post('/api/backtests', json={}, headers={'Origin': 'https://example.org'}).status_code == 403
+    assert main._spreadsheet_value('  =1+1').startswith("'")

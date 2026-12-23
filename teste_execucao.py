@@ -1,6 +1,6 @@
 """EXP-001 v2. Compra FAK sintética em um único nível, sem rede."""
-from decimal import Decimal as D
 import unittest
+from decimal import Decimal as D
 
 
 def compra(preco, disponivel, limite=D("0.50"), pedido=20):
@@ -28,7 +28,7 @@ class TesteFAK(unittest.TestCase):
         self.assertEqual(compra(D("0.42"), 30), (20, 0, D("8.64360")))
 
     def test_sem_disponibilidade(self):
-        self.assertEqual(compra(D("0.30"), 0), (0, 20, D("0")))
+        self.assertEqual(compra(D("0.30"), 0), (0, 20, D(0)))
 
     def test_disponibilidade_negativa(self):
         for preco in (D("0.30"), D("0.51")):

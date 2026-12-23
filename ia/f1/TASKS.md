@@ -1,0 +1,3 @@
+- Dados — ingestão pública e associação concluídas para 65 jogos da Copa; 6.396 resultados complementares. Ampliar interseção de séries de mercado e estatísticas temporais.
+- Matemática — taxas, Poisson e AST implementados e testados; calibrar e validar Poisson quando houver dados temporais adequados.
+- Coordenação — schema, execução hipotética, relatórios, CLI, API, frontend e revisão independente concluídos para a amostra. Coletor público opcional implementado sem execução contínua.

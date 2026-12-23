@@ -1,0 +1,44 @@
+# PolyFootball Backtest Studio
+
+Aplicativo local de pesquisa de estratégias de futebol com dados históricos da Polymarket e relatórios inspirados nas funcionalidades do Backtest Layback. Mantém configurações, resultados e importações no computador.
+
+## Abrir
+
+Execute `iniciar.cmd` na raiz. A interface abre em `http://127.0.0.1:8000`. Para encerrar, use Ctrl+C na janela do servidor.
+
+Para preparar uma nova cópia do ambiente:
+
+```cmd
+python -m uv sync
+cd frontend
+npm ci
+npm run build
+cd ..
+iniciar.cmd
+```
+
+Os arquivos históricos ficam em `data/`, excluídos do Git. Consulte [viabilidade](ia/f1/VIABILIDADE.md) e [piloto](ia/f1/PILOTO.md) para fontes, hashes e condições de uso. A base da Copa requer os seis arquivos com nomes definidos em `backend/app/dataset.py`. A importação complementar Football-data pode ser executada individualmente ou pelo comando `python -m backend.app.ingest download-football`; ela reúne resultados e odds de fechamento, sem reconstruir negociações Polymarket. Uso pessoal compatível com os termos das fontes. Não redistribuir dados de terceiros.
+
+## Recursos disponíveis
+
+- Construtor com mercados 1X2, totais de gols HT/FT/2H, condições, indicadores aritméticos, grupos AND/OR, placares, times, períodos, banca, taxas, risco e regras de saída.
+- Cenários de execução com preços históricos observados por minuto, limites, TTL, atraso, Maker/Taker e sensibilidade adversa. A posição LAY é representada pela compra do token oposto, usando responsabilidade em USDC.
+- Relatórios de curva acumulada, drawdown, períodos, faixas, combinações, prévia retrospectiva e operações individuais. Exportações Excel, CSV e JSON.
+- Replay, comparação de jogos, estratégias salvas, varredura de parâmetros com corte temporal, portfólio e payload para auditoria por IA local/manual.
+- Importação de relatórios CSV/XLSX históricos com reconciliação de P/L, comissão e responsabilidade. Moeda e caráter real/simulado ficam explícitos.
+- Módulos opcionais de ingestão pública, Poisson matemático e coleta WebSocket limitada. A coleta só roda quando invocada explicitamente pelo CLI.
+
+## Validar
+
+```cmd
+.venv\Scripts\python.exe -m pytest -q
+.venv\Scripts\python.exe -m ruff check .
+cd frontend
+npm run build
+```
+
+## Limitações da versão
+
+Os preços da Copa provêm de barras de negociações. Liquidez de livro, prioridade de fila, preço executável, taxas históricas exatas por contrato e instante real de liberação de capital precisam de cobertura adicional. Os fills são cenários hipotéticos. O modelo Poisson é uma ferramenta matemática isolada; preço reconstruído não entra silenciosamente na simulação de preços observados.
+
+O conjunto atual de partidas ligadas à Polymarket é de um torneio. A base complementar de três anos não contém os estados ao vivo nem preços Polymarket necessários para um backtest comparável. A fórmula LAY CASA original foi preservada, mas faltam seus indicadores temporais, como xG, cruzamentos certos e posse. Os controles de placar são variantes de pesquisa. O uso de portfólio agrega bancas independentes; a prévia filtra operações existentes sem recalcular banca ou decisões. A plataforma é local, de pesquisa offline, e não inclui ordens reais. A [restrição geográfica oficial](https://docs.polymarket.com/api-reference/geoblock) deve ser reavaliada antes de qualquer proposta operacional.
