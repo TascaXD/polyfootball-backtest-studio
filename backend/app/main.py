@@ -10,7 +10,7 @@ from pathlib import Path
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from zipfile import BadZipFile
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, FiniteFloat
@@ -23,7 +23,9 @@ from backend.app.presets import presets
 from backend.app.realized import import_history
 from backend.app.realized_history import load_operations, save_operations
 from backend.app.reports import audit_payload, breakdown, cross, portfolio, preview, report
+from backend.app.robot_capabilities import check_strategy, load_profiles
 from backend.app.simulator import Strategy, _eligible_games, simulate
+from backend.app.source_registry import SOURCES, fixture_detail, list_fixtures, registry_summary
 from backend.app.walk_forward import (
     SWEEP_FIELDS,
     scoped_archive,
@@ -38,6 +40,50 @@ STRATEGIES = DATA / 'strategies'
 REALIZED = DATA / 'realized'
 app = FastAPI(title='PolyFootball Backtest Studio', version='0.1.0')
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=['localhost', '127.0.0.1', '[::1]'])
+
+
+class RobotCheckRequest(BaseModel):
+    strategy: Strategy
+    profile_id: str | None = None
+
+
+@app.get('/api/source-registry')
+def source_registry():
+    return {'catalog': SOURCES, 'summary': registry_summary(DATA / 'source_registry.sqlite')}
+
+
+@app.get('/api/source-registry/fixtures')
+def source_fixtures(competition: str | None = None, season: str | None = None,
+                    offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=100)):
+    return list_fixtures(DATA / 'source_registry.sqlite', competition, season, offset, limit)
+
+
+@app.get('/api/source-registry/fixtures/{fixture_id}')
+def source_fixture(fixture_id: int):
+    result = fixture_detail(DATA / 'source_registry.sqlite', fixture_id)
+    if result is None:
+        raise HTTPException(404, 'Partida não encontrada.')
+    return result
+
+
+@app.get('/api/robot-profiles')
+def robot_profiles():
+    try:
+        return {key: {'name': p.name, 'evidence': p.evidence, 'checked_on': p.checked_on}
+                for key, p in load_profiles(DATA / 'robot_profiles.json').items()}
+    except (ValueError, TypeError, OSError) as exc:
+        raise HTTPException(422, 'Arquivo local de perfis inválido.') from exc
+
+
+@app.post('/api/robot-check')
+def robot_check(request: RobotCheckRequest):
+    try:
+        profiles = load_profiles(DATA / 'robot_profiles.json')
+    except (ValueError, TypeError, OSError) as exc:
+        raise HTTPException(422, 'Arquivo local de perfis inválido.') from exc
+    if request.profile_id and request.profile_id not in profiles:
+        raise HTTPException(404, 'Perfil não encontrado.')
+    return check_strategy(request.strategy, profiles.get(request.profile_id))
 
 
 @app.post('/api/strategy-coverage')

@@ -21,6 +21,9 @@ Os arquivos históricos ficam em `data/`, excluídos do Git. Consulte [viabilida
 
 ## Recursos disponíveis
 
+O catálogo local de fontes e a verificação declarativa de opções dos robôs estão descritos em
+[Base de fontes](ia/f1/BASE_FONTES.md). A importação é local e não altera a base do simulador.
+
 - Construtor com mercados 1X2, totais de gols HT/FT/2H, condições, indicadores aritméticos, grupos AND/OR, placares, times, períodos, banca, taxas, risco e regras de saída.
 - Cenários de execução com preços históricos observados por minuto, limites, TTL, atraso, Maker/Taker e sensibilidade adversa. A posição LAY é representada pela compra do token oposto, usando responsabilidade em USDC.
 - Relatórios de curva acumulada, drawdown, períodos, faixas, combinações, prévia retrospectiva e operações individuais. Exportações Excel, CSV e JSON.

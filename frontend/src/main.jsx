@@ -4,6 +4,7 @@ import "./style.css";
 import PortfolioRisk from "./PortfolioRisk";
 import ExpectationPanel from "./ExpectationPanel";
 import OperationRegistry from "./OperationRegistry";
+import { RobotCheck, SourceRegistryPanel } from "./SourceAndRobotPanels";
 
 const DEFAULT = {
   name: "Over 0.5 HT · controle",
@@ -498,6 +499,7 @@ function StrategyForm({ config, setConfig, catalog, run, save, busy }) {
           Limpar
         </button>
       </div>
+      <RobotCheck config={config} api={api} />
       {presets.length > 0 && (
         <>
           <Field label="Carregar estratégia de referência" full>
@@ -2645,6 +2647,7 @@ function App() {
                     </div>
                   </Panel>
                   <FootballCoverage catalog={catalog} />
+                  <SourceRegistryPanel api={api} />
                   <Empty
                     title="Nenhum backtest executado"
                     text="Defina os filtros de entrada e a gestão de banca no painel ao lado."
