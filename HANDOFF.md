@@ -10,3 +10,5 @@
 - Validação inclui pytest, Ruff, testes de renderização e build do frontend.
 - Navegador integrado não alcançou o servidor local durante esta sessão. Validação visual pendente.
 - Próxima ação é validar o fluxo visual no computador e mapear campos adicionais com dados disponíveis.
+- Inicializador agora reutiliza instâncias identificadas e procura outra porta se 8000 estiver ocupada.
+- Testes de conflito de porta e reabertura passaram. Nenhum serviço desconhecido é encerrado.

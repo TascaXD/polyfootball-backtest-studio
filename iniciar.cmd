@@ -11,7 +11,8 @@ if not exist "frontend\dist\index.html" (
   pause
   exit /b 1
 )
-echo PolyFootball Backtest Studio - http://127.0.0.1:8000
+echo PolyFootball Backtest Studio
+echo O navegador sera aberto na porta local disponivel.
 echo Pressione Ctrl+C para encerrar o servidor local.
 ".venv\Scripts\python.exe" -m backend.app.launch
 if errorlevel 1 pause
