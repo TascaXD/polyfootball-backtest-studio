@@ -2,6 +2,8 @@
 
 from collections import defaultdict
 from datetime import UTC, datetime
+from heapq import heappop, heappush
+from math import isfinite
 from random import Random
 
 
@@ -31,6 +33,56 @@ def _quantile(values, fraction):
     lower = int(position)
     upper = min(lower + 1, len(ordered) - 1)
     return ordered[lower] + (ordered[upper] - ordered[lower]) * (position - lower)
+
+
+def shared_bank_replay(results, initial_bank):
+    """Reavalia apenas a disponibilidade de caixa das operações já simuladas."""
+    if not isfinite(initial_bank) or initial_bank <= 0:
+        raise ValueError('Banca compartilhada inválida')
+    entries = []
+    for strategy, result in enumerate(results):
+        for index, op in enumerate(result['operations']):
+            entry, exit_time = _timestamp(op.get('entry_at')), _timestamp(op.get('exit_at'))
+            try:
+                payout, profit = float(op['payout']), float(op['profit'])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError('Operação sem fluxo de caixa verificável') from exc
+            cost = payout - profit
+            if (entry is None or exit_time is None or exit_time <= entry or
+                    not all(isfinite(v) for v in (payout, profit, cost)) or payout < 0 or cost <= 0):
+                raise ValueError('Operação sem fluxo de caixa verificável')
+            entries.append((entry, strategy, index, exit_time, cost, payout))
+    cash = initial_bank
+    locked = maximum_locked = 0.0
+    opened = []
+    realized = defaultdict(float)
+    accepted = rejected = 0
+
+    def settle(until):
+        nonlocal cash, locked
+        while opened and opened[0][0] <= until:
+            moment, _, _, cost, payout = heappop(opened)
+            cash += payout
+            locked -= cost
+            realized[moment] += payout - cost
+
+    for entry, strategy, index, exit_time, cost, payout in sorted(entries):
+        settle(entry)
+        if cost > cash + 1e-9:
+            rejected += 1
+            continue
+        cash -= cost
+        locked += cost
+        maximum_locked = max(maximum_locked, locked)
+        accepted += 1
+        heappush(opened, (exit_time, strategy, index, cost, payout))
+    settle(float('inf'))
+    profits = [realized[time] for time in sorted(realized)]
+    return {'initial_bank': initial_bank, 'final_cash': cash, 'profit': sum(profits),
+            'accepted': accepted, 'rejected_cash': rejected, 'max_locked': maximum_locked,
+            'max_drawdown': _drawdown(profits, initial_bank),
+            'warning': 'Reaplica apenas a restrição de caixa às operações existentes, com valores fixos. '
+                       'Não recria sinais, stakes ou liquidez. Empates seguem a ordem de seleção.'}
 
 
 def portfolio_risk(results, paths=1000, seed=42):

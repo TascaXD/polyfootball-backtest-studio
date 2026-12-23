@@ -13,18 +13,23 @@ from zipfile import BadZipFile
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, FiniteFloat
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend.app.coverage import strategy_coverage
-from backend.app.dataset import Archive, load_archive
+from backend.app.dataset import load_archive
 from backend.app.expectation import evaluate_expectations
 from backend.app.presets import presets
 from backend.app.realized import import_history
 from backend.app.realized_history import load_operations, save_operations
 from backend.app.reports import audit_payload, breakdown, cross, portfolio, preview, report
 from backend.app.simulator import Strategy, _eligible_games, simulate
-from backend.app.walk_forward import bounded_config, expanding_windows
+from backend.app.walk_forward import (
+    SWEEP_FIELDS,
+    scoped_archive,
+    training_archive,
+    validate_walk_forward,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / 'data'
@@ -311,48 +316,43 @@ def realized_get(identifier: UUID):
 
 class PortfolioRequest(BaseModel):
     ids: list[UUID] = Field(min_length=1, max_length=20)
+    shared_bank: FiniteFloat | None = Field(default=None, gt=0)
 
 
 @app.post('/api/portfolio')
 def portfolio_runs(request: PortfolioRequest):
-    return portfolio([_read(RUNS, identifier) for identifier in request.ids])
+    try:
+        return portfolio([_read(RUNS, identifier) for identifier in request.ids], request.shared_bank)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 class OptimizeRequest(BaseModel):
     config: Strategy
     field: str
-    values: list[float] = Field(min_length=2, max_length=30)
+    values: list[FiniteFloat] = Field(min_length=2, max_length=30)
 
 
 class WalkForwardRequest(BaseModel):
     config: Strategy
     folds: int = Field(default=3, ge=2, le=5)
+    field: str | None = None
+    values: list[FiniteFloat] | None = Field(default=None, min_length=2, max_length=30)
+    min_train_operations: int = Field(default=5, ge=1)
 
 
 @app.post('/api/walk-forward')
 def walk_forward(request: WalkForwardRequest):
-    archive = _archive()
     try:
-        games = _eligible_games(archive, request.config)
-        selected = {game.game_id: game for game in games}
-        scoped = Archive(selected, [c for c in archive.contracts if c.game_id in selected],
-                         archive.candles, archive.source, archive.statistics)
-        windows = expanding_windows(games, request.folds)
-        results = []
-        for window in windows:
-            train = bounded_config(request.config, window['train_start'], window['train_end'])
-            test = bounded_config(request.config, window['test_start'], window['test_end'])
-            results.append({**window, 'train': report(simulate(scoped, train))['summary'],
-                            'test': report(simulate(scoped, test))['summary']})
-        return {'windows': results, 'warning': 'Configuração fixa. Seleção de variantes exige validação adicional.'}
+        return validate_walk_forward(_archive(), request.config, request.folds, request.field,
+                                     request.values, request.min_train_operations)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
 
 @app.post('/api/optimize')
 def optimize(request: OptimizeRequest):
-    allowed = {'min_minute', 'max_minute', 'min_odd', 'max_odd', 'ttl_min', 'spread_pct', 'stake'}
-    if request.field not in allowed:
+    if request.field not in SWEEP_FIELDS:
         raise HTTPException(422, 'Parâmetro não permitido para varredura')
     a = _archive()
     games = _eligible_games(a, request.config)
@@ -361,8 +361,8 @@ def optimize(request: OptimizeRequest):
     split = games[int(len(games) * 0.7)].start.date().isoformat()
     if split == games[0].start.date().isoformat():
         split = next(g.start.date().isoformat() for g in games if g.start.date() > games[0].start.date())
-    selected = {game.game_id: game for game in games}
-    scoped = Archive(selected, [c for c in a.contracts if c.game_id in selected], a.candles, a.source, a.statistics)
+    scoped = scoped_archive(a, games)
+    train_archive, purged = training_archive(scoped, request.config.market, split)
     results = []
     for value in request.values:
         try:
@@ -372,12 +372,13 @@ def optimize(request: OptimizeRequest):
             # Do not include the boundary date in training; keep fixtures grouped by date.
             from datetime import date, timedelta
             train = train.model_copy(update={'end_date': (date.fromisoformat(split) - timedelta(days=1)).isoformat()})
-            results.append({'value': value, 'train': report(simulate(scoped, train))['summary'],
+            results.append({'value': value, 'train': report(simulate(train_archive, train))['summary'],
                             'test': report(simulate(scoped, test))['summary']})
         except ValueError as exc:
             results.append({'value': value, 'error': str(exc)})
-    return {'field': request.field, 'split_date': split, 'results': results,
-            'warning': 'Amostra pequena. A varredura aumenta o risco de sobreajuste.'}
+    return {'field': request.field, 'split_date': split, 'results': results, 'purged_train_games': purged,
+            'warning': 'Varredura exploratória: consultar o teste de todas as variantes aumenta o risco de '
+                       'sobreajuste. Use walk-forward para selecionar exclusivamente no treino.'}
 
 
 @app.get('/api/replay/{game_id}')

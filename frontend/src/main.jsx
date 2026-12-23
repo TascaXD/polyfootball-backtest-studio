@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import PortfolioRisk from "./PortfolioRisk";
@@ -234,16 +234,28 @@ function Curve({
   color = "#44d6a1",
   baseline = true,
 }) {
+  const chartRef = useRef(null);
+  const [width, setWidth] = useState(700);
+  const hasPoints = Boolean(points?.length);
+  useEffect(() => {
+    const element = chartRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) =>
+      setWidth(Math.max(240, Math.round(entry.contentRect.width))));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [hasPoints]);
   if (!points?.length)
     return <div className="no-chart">Nenhuma observação disponível.</div>;
-  const values = points.map((p) => Number(p[valueKey]));
+  const values = points.map((p) => p[valueKey] == null ? NaN : Number(p[valueKey]));
   const clean = values.filter(Number.isFinite);
   if (!clean.length)
     return <div className="no-chart">Nenhuma observação disponível.</div>;
-  const lo = Math.min(...clean, ...(baseline ? [0] : [])),
+  let lo = Math.min(...clean, ...(baseline ? [0] : [])),
     hi = Math.max(...clean, ...(baseline ? [0] : []));
-  const spread = hi - lo || 1,
-    W = 700,
+  if (hi === lo) { lo -= 0.5; hi += 0.5; }
+  const spread = hi - lo,
+    W = width,
     H = 222,
     left = 64,
     right = 20,
@@ -261,7 +273,7 @@ function Curve({
     )
     .join(" ");
   return (
-    <div className="chart">
+    <div className="chart" ref={chartRef}>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={name}>
         {[0, 0.25, 0.5, 0.75, 1].map((t) => {
           const v = lo + spread * t;
@@ -320,7 +332,7 @@ function Curve({
               </circle>
             ),
         )}
-        {[0, Math.floor((points.length - 1) / 2), points.length - 1]
+        {[0, ...(width >= 380 ? [Math.floor((points.length - 1) / 2)] : []), points.length - 1]
           .filter((v, i, a) => a.indexOf(v) === i)
           .map((i) => (
             <text
@@ -395,7 +407,12 @@ function StrategyForm({ config, setConfig, catalog, run, save, busy }) {
   }, []);
   useEffect(() => {
     setGroupText(JSON.stringify(config.rule_groups || [], null, 2));
+    setGroupError("");
   }, [config.rule_groups]);
+  const resetGroups = (groups) => {
+    setGroupText(JSON.stringify(groups || [], null, 2));
+    setGroupError("");
+  };
   const set = (k, v) => setConfig((c) => ({ ...c, [k]: v }));
   const field = (k, label, opts = {}) => (
     <Field label={label} full={opts.full}>
@@ -474,6 +491,7 @@ function StrategyForm({ config, setConfig, catalog, run, save, busy }) {
           className="plain"
           onClick={() => {
             setConfig({ ...DEFAULT });
+            resetGroups(DEFAULT.rule_groups);
             setPresetNote("");
           }}
         >
@@ -489,7 +507,13 @@ function StrategyForm({ config, setConfig, catalog, run, save, busy }) {
                 const p = presets.find((p) => p.id === e.target.value);
                 if (p) {
                   setConfig({ ...DEFAULT, ...p.config });
-                  setPresetNote(`${p.status}${p.note ? " · " + p.note : ""}`);
+                  resetGroups(p.config.rule_groups || DEFAULT.rule_groups);
+                  const status = {
+                    pilot: "Controle piloto",
+                    control_without_indicator: "Controle sem indicador original",
+                    missing_live_statistics: "Estatísticas temporais incompletas",
+                  }[p.status] || p.status;
+                  setPresetNote(`${status}${p.note ? " · " + p.note : ""}`);
                 }
                 e.target.value = "";
               }}
@@ -515,6 +539,18 @@ function StrategyForm({ config, setConfig, catalog, run, save, busy }) {
                 .filter(([, item]) => item.missing_fields.length > 0)
                 .map(([name, item]) => `${name}: ${item.missing_fields.join(", ")}`).join(" · ")}
             </p>
+          )}
+          {coverage && Object.entries(coverage.expressions).some(([, item]) =>
+            Object.keys(item.games_with_field || {}).length > 0 || item.history_minutes?.length > 0) && (
+            <div className="note" role="status">
+              <p>Cobertura em {coverage.eligible_games} partidas elegíveis. A disponibilidade por minuto exige verificação.</p>
+              {Object.entries(coverage.expressions).map(([name, item]) => (
+                <p key={name}>{name} · {Object.entries(item.games_with_field || {})
+                  .map(([field, count]) => `${field}: ${count}/${coverage.eligible_games}`).join(" · ")}
+                  {item.status === "history_required" ? " · Exige histórico de valores" : ""}
+                </p>
+              ))}
+            </div>
           )}
         </>
       )}
@@ -1210,19 +1246,19 @@ function Report({ r, onReplay, execute }) {
             className="secondary"
             href={`/api/backtests/${r.id}/export?format=csv`}
           >
-            CSV
+            CSV completo
           </a>
           <a
             className="secondary"
             href={`/api/backtests/${r.id}/export?format=xlsx`}
           >
-            Excel
+            Excel completo
           </a>
           <a
             className="secondary"
             href={`/api/backtests/${r.id}/export?format=json`}
           >
-            JSON
+            JSON completo
           </a>
         </div>
       </div>
@@ -1763,15 +1799,19 @@ function PageHeader({ title, text, action }) {
 }
 function Optimize({ config, execute }) {
   const [walk, setWalk] = useState(null);
+  const [minTrain, setMinTrain] = useState(5);
   const [field, setField] = useState("min_minute"),
     [values, setValues] = useState("10, 15, 20, 25"),
     [result, setResult] = useState(null);
+  const parsedValues = values.split(",").map((v) => v.trim() === "" ? NaN : Number(v.trim()));
+  const validValues = parsedValues.length >= 2 && parsedValues.length <= 30 &&
+    parsedValues.every(Number.isFinite) && new Set(parsedValues).size === parsedValues.length;
   async function run() {
     const result = await execute(() =>
       api("/optimize", {
         config,
         field,
-        values: values.split(",").map((v) => Number(v.trim())),
+        values: parsedValues,
       }),
     );
     if (result) setResult(result);
@@ -1779,18 +1819,46 @@ function Optimize({ config, execute }) {
   return (
     <>
       <Panel title="Validação walk-forward">
-        <button className="secondary" onClick={async () => {
+          <button className="secondary" onClick={async () => {
           const result = await execute(() => api("/walk-forward", { config, folds: 3 }));
           if (result) setWalk(result);
         }}>Validar configuração em três janelas</button>
+        <div className="toolbar">
+          <label>Mínimo de operações no treino{" "}
+            <input type="number" min="1" step="1" value={minTrain}
+              onChange={(e) => setMinTrain(Number(e.target.value))} />
+          </label>
+          <button className="secondary" disabled={!validValues || !Number.isInteger(minTrain) || minTrain < 1}
+            onClick={async () => {
+              const result = await execute(() => api("/walk-forward", {
+                config, folds: 3, field, min_train_operations: minTrain,
+                values: parsedValues,
+              }));
+              if (result) setWalk(result);
+            }}>Selecionar variante no treino</button>
+        </div>
         {walk && <>
           <p className="note">{walk.warning}</p>
           <div className="table-wrap"><table>
-            <thead><tr><th>Início teste</th><th>Fim teste</th><th>Operações</th><th>Yield teste</th></tr></thead>
+            <thead><tr><th>Início teste</th><th>Fim teste</th><th>Valor selecionado</th><th>Operações</th><th>Yield teste</th></tr></thead>
             <tbody>{walk.windows.map((w) => <tr key={w.test_start}>
-              <td>{w.test_start}</td><td>{w.test_end}</td><td>{w.test.total_bets}</td><td>{pct(w.test.yield_pct)}</td>
+              <td>{w.test_start}</td><td>{w.test_end}</td><td>{w.selected_value ?? "—"}</td>
+              <td>{w.test?.total_bets ?? "—"}</td><td>{w.test ? pct(w.test.yield_pct) : "Sem amostra"}</td>
             </tr>)}</tbody>
           </table></div>
+          {walk.out_of_sample && <p className="note">
+            Fora da amostra · {walk.out_of_sample.total_bets} operações · Yield{" "}
+            {walk.out_of_sample.yield_pct == null ? "—" : pct(walk.out_of_sample.yield_pct)}
+            {" "}· {walk.out_of_sample.skipped_windows} janelas sem seleção
+          </p>}
+          {walk.mode === "selection" && walk.windows.map((w) => w.selection_diagnostic && (
+            <div className="note" key={w.test_start}>
+              <p>Treino até {w.train_end} · Diagnóstico de {w.selection_diagnostic.variants} variantes</p>
+              <p>Fração de cauda {pct(100 * w.selection_diagnostic.tail_fraction)} ·
+                {w.selection_diagnostic.days} dias · Blocos de {w.selection_diagnostic.block_days} dias</p>
+              <p>{w.selection_diagnostic.warning}</p>
+            </div>
+          ))}
         </>}
       </Panel>
       <PageHeader
@@ -1823,13 +1891,13 @@ function Optimize({ config, execute }) {
             value={values}
             onChange={(e) => setValues(e.target.value)}
           />
-          <button className="primary" onClick={run}>
+          <button className="primary" onClick={run} disabled={!validValues}>
             Executar varredura
           </button>
         </div>
         <p className="note">
-          Os valores devem ser separados por vírgula. A estratégia configurada
-          no editor é a base.
+          Informe de 2 a 30 valores distintos separados por vírgula. A estratégia
+          configurada no editor é a base.
         </p>
       </Panel>
       {result && (
@@ -1973,7 +2041,9 @@ function Auditor({ r, execute }) {
 }
 function Portfolio({ runs, execute, onOpen }) {
   const [ids, setIds] = useState([]),
-    [result, setResult] = useState(null);
+    [result, setResult] = useState(null),
+    [sharedBank, setSharedBank] = useState("");
+  const validBank = sharedBank === "" || (Number.isFinite(Number(sharedBank)) && Number(sharedBank) > 0);
   return (
     <>
       <PageHeader
@@ -1985,9 +2055,11 @@ function Portfolio({ runs, execute, onOpen }) {
         right={
           <button
             className="primary"
-            disabled={!ids.length}
+            disabled={!ids.length || !validBank}
             onClick={async () => {
-              const r = await execute(() => api("/portfolio", { ids }));
+              const r = await execute(() => api("/portfolio", {
+                ids, shared_bank: sharedBank === "" ? null : Number(sharedBank),
+              }));
               if (r) setResult(r);
             }}
           >
@@ -1995,6 +2067,10 @@ function Portfolio({ runs, execute, onOpen }) {
           </button>
         }
       >
+        <label className="note">Banca compartilhada opcional (USDC){" "}
+          <input type="number" min="0.01" step="any" value={sharedBank}
+            onChange={(e) => { setSharedBank(e.target.value); setResult(null); }} />
+        </label>
         <div className="table-wrap">
           <table>
             <thead>
@@ -2015,13 +2091,14 @@ function Portfolio({ runs, execute, onOpen }) {
                       type="checkbox"
                       aria-label={`Selecionar ${r.name}`}
                       checked={ids.includes(r.id)}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        setResult(null);
                         setIds((v) =>
                           e.target.checked
                             ? [...v, r.id]
                             : v.filter((id) => id !== r.id),
-                        )
-                      }
+                        );
+                      }}
                     />
                   </td>
                   <td>{r.name}</td>
@@ -2047,7 +2124,15 @@ function Portfolio({ runs, execute, onOpen }) {
       {result && (
         <>
           <PortfolioRisk risk={result.risk} strategies={result.strategies || []} />
-          <Panel title="Resultado combinado">
+          {result.shared_bank && <Panel title="Cenário de caixa compartilhado">
+            <p className="note">{result.shared_bank.warning}</p>
+            <p>Caixa inicial · {num(result.shared_bank.initial_bank)} USDC</p>
+            <p>Caixa final · {num(result.shared_bank.final_cash)} USDC</p>
+            <p>Operações aceitas · {result.shared_bank.accepted} · Recusadas por caixa · {result.shared_bank.rejected_cash}</p>
+            <p>Capital máximo comprometido · {num(result.shared_bank.max_locked)} USDC</p>
+            <p>P/L · {num(result.shared_bank.profit)} USDC · Drawdown · {num(result.shared_bank.max_drawdown)} USDC</p>
+          </Panel>}
+          <Panel title="Resultado combinado · bancas independentes">
             {result.summary && <Metrics r={result} />}
             <Curve points={result.equity} />
             {result.limitations?.map((t) => (

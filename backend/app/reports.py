@@ -349,9 +349,9 @@ def _correlation(a, b):
     return sum(x * y for x, y in zip(centered_a, centered_b, strict=True)) / denominator if denominator else None
 
 
-def portfolio(results):
+def portfolio(results, shared_bank=None):
     """Combine independent bankroll scenarios; no shared-capital execution is implied."""
-    from backend.app.risk_analytics import portfolio_risk
+    from backend.app.risk_analytics import portfolio_risk, shared_bank_replay
 
     operations, comparisons, daily = [], [], []
     bank = 0.0
@@ -368,6 +368,7 @@ def portfolio(results):
     series = [[days.get(date, 0.0) for date in dates] for days in daily]
     combined = report({'operations': operations, 'config': {'initial_bank': bank}, 'coverage': {},
                        'limitations': ['Portfólio de bancas independentes. Correlação de P/L diário realizado.']})
-    return {**combined, 'strategies': comparisons, 'risk': portfolio_risk(results),
+    shared = shared_bank_replay(results, shared_bank) if shared_bank is not None else None
+    return {**combined, 'strategies': comparisons, 'risk': portfolio_risk(results), 'shared_bank': shared,
             'correlation': [[_correlation(a, b) for b in series] for a in series],
             'correlation_days': len(dates)}

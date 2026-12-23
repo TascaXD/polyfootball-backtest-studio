@@ -20,6 +20,12 @@ export default function ExpectationPanel({ execute, api }) {
     <p className="note">Informe probability, training_cutoff, forecast_at, entry_at, payoff_1 e payoff_0 líquidos. Para liquidações, informe outcome 0 ou 1. Datas precisam de fuso.</p>
     {result && <>
       <p>Esperado liquidado {format(result.settled_expected)} · Realizado {format(result.realized)} · Brier {format(result.brier)}</p>
+      {result.monte_carlo && <div className="note">
+        <p>Monte Carlo · {result.monte_carlo.paths} trajetórias · Semente {result.monte_carlo.seed}</p>
+        <p>P/L P05 {format(result.monte_carlo.profit_p05)} · P50 {format(result.monte_carlo.profit_p50)} · P95 {format(result.monte_carlo.profit_p95)}</p>
+        <p>Drawdown P50 {format(result.monte_carlo.drawdown_p50)} · P95 {format(result.monte_carlo.drawdown_p95)}</p>
+        <p>{result.monte_carlo.warning}</p>
+      </div>}
       <div className="table-wrap"><table>
         <thead><tr><th>Faixa de probabilidade</th><th>Operações</th><th>Previsão média</th><th>Frequência</th></tr></thead>
         <tbody>{result.calibration_bins.filter((b) => b.count).map((b) => <tr key={b.lower}>

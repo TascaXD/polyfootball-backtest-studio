@@ -70,7 +70,9 @@ def save_snapshots(database, snapshots):
             previous = connection.execute('''SELECT * FROM snapshots WHERE match_id=? AND provider=?
                 AND field=? AND observed_at=? AND revision=?''',
                 (item.match_id, item.provider, item.field, item.observed_at.isoformat(), item.revision)).fetchone()
-            if previous and previous != values:
+            # Uma nova importação pode ter outro ingested_at. Preserve a primeira
+            # ingestão e rejeite alterações no conteúdo da mesma revisão.
+            if previous and (previous[:8], previous[9:]) != (values[:8], values[9:]):
                 raise ValueError('Revisão conflitante de snapshot')
             if not previous:
                 connection.execute('INSERT INTO snapshots VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', values)

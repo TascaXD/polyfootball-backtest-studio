@@ -52,6 +52,21 @@ def test_missing_indicator_cannot_trigger():
     assert r['coverage']['signals'] == 0
 
 
+def test_operation_reports_only_available_statistics_from_selected_provider():
+    from backend.app.temporal_stats import Snapshot as Statistic
+
+    archive = fixture()
+    time = archive.games['g'].snapshots[0].ts - timedelta(minutes=2)
+    archive.statistics = (Statistic('g', 'feed', 'external', 'sot_h', 2, time, time, time, time),)
+    result = simulate(archive, Strategy(statistics_provider='feed'))
+    assert result['operations'][0]['has_live_stats'] is False  # Expirou no instante da execução.
+    result = simulate(archive, Strategy(statistics_provider='feed', max_state_age_min=5))
+    assert result['operations'][0]['has_live_stats'] is True
+    assert result['operations'][0]['statistics_fields'] == ['sot_h']
+    assert result['operations'][0]['statistics_provider'] == 'feed'
+    assert simulate(archive, Strategy(statistics_provider='other'))['operations'][0]['has_live_stats'] is False
+
+
 def test_lay_buys_opposite_contract():
     r = simulate(fixture(win=1), Strategy(side='LAY', spread_pct=0))
     assert r['operations'][0]['selection'] == 'Under'

@@ -18,3 +18,28 @@ Execute `.venv\\Scripts\\python.exe -m backend.app.import_statistics caminho.jso
 com a aplicação encerrada. Reinicie para carregar a base. Os registros são
 locais em `data/statistics.sqlite`. A cobertura exibida indica campos conhecidos
 do adaptador e da fonte selecionada. A cobertura efetiva por minuto depende da consulta.
+
+## Reconstrução exploratória StatsBomb
+
+O adaptador local converte eventos públicos StatsBomb em contagens acumuladas
+de chutes no alvo, cruzamentos completos, escanteios cobrados e xG. As
+definições podem divergir das do Layback. Não reconstrói posse ou odd pré-jogo.
+O provedor `statsbomb_reconstructed_v1` usa disponibilidade **modelada**,
+sem comprovar o instante em que o dado teria chegado a um operador.
+
+Prepare um JSON de vínculo revisado com `match_id`, `provider_match_id`,
+`home_id`, `away_id`, `period_starts` (chaves "1" e "2", horários reais
+com fuso) e `delay_seconds` (atraso hipotético). Use os IDs de equipe da
+StatsBomb e o ID da partida do arquivo Polymarket. Sem horários reais e
+vínculo confirmado, não importe. Não há interseção comprovada com a Copa 2026
+na base atual.
+
+```cmd
+.venv\Scripts\python.exe -m backend.app.statsbomb_adapter eventos.json vinculo.json --output data\reconstrucao.jsonl
+.venv\Scripts\python.exe -m backend.app.import_statistics data\reconstrucao.jsonl
+```
+
+O arquivo de saída precisa ser novo. Confira a atribuição e as condições de
+uso do [repositório StatsBomb](https://github.com/hudl/open-data) antes de
+compartilhar análises. A reconstrução serve para pesquisa de sensibilidade.
+Ela não valida execução, disponibilidade real ou a fórmula LAY CASA completa.

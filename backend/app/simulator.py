@@ -11,6 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from backend.app.dataset import MARKETS, Archive, Candle, Contract, Game, Snapshot
 from backend.app.formula_eval import evaluate, validate
 from backend.app.polymarket_fees import quote_order, trade_fee
+from backend.app.statsbomb_adapter import PROVIDER as STATSBOMB_RECONSTRUCTED
+from backend.app.temporal_stats import as_of
 
 MINUTE = timedelta(minutes=1)
 
@@ -104,14 +106,14 @@ class Strategy(BaseModel):
 
 
 def _state_values(state: Snapshot, odd: float, volume: float, statistics=(), game_id=None,
-                  provider=None, max_age=3) -> dict:
+                  provider=None, max_age=3, decision_at=None) -> dict:
     row = {'minute': state.minute, 'score_h': state.score_h, 'score_a': state.score_a,
             'score_total': state.score_h + state.score_a, 'odd_decimal': odd,
             'liquidity': volume, 'volume_contracts': volume}
     if statistics and provider:
         from backend.app.temporal_stats import as_of
 
-        observed = as_of(statistics, game_id, provider, state.ts, max_age)
+        observed = as_of(statistics, game_id, provider, decision_at or state.ts, max_age)
         row.update({name: item.value for name, item in observed.items() if name not in row})
         row['has_live_stats'] = bool(observed)
     return row
@@ -240,7 +242,7 @@ def _fill(game: Game, signal: Snapshot, reference: Candle, bars: list[Candle], c
                                                           statistics, game.game_id, config.statistics_provider,
                                                           config.max_state_age_min)
         row = _state_values(current, entry_odd, bar.volume, statistics, game.game_id,
-                            config.statistics_provider, config.max_state_age_min)
+                            config.statistics_provider, config.max_state_age_min, end)
         history[current.minute] = row
         passed, entry_indicators = _conditions(row, history, config)
         if passed:
@@ -371,6 +373,9 @@ def simulate(archive: Archive, config: Strategy) -> dict:
         if exit_reason == 'SETTLEMENT_EXIT_NOT_EXECUTED':
             counts['exit_unfilled'] += 1
         bankroll -= cost
+        observed_stats = (as_of(archive.statistics, game.game_id, config.statistics_provider,
+                                ts, config.max_state_age_min)
+                          if config.statistics_provider else {})
         op = {'game_id': game.game_id, 'game': game.title, 'league': 'Copa do Mundo 2026',
               'market_id': contract.market_id, 'condition_id': contract.condition_id,
               'market': contract.market, 'selection': contract.label_first if index == 0 else contract.label_second,
@@ -385,12 +390,20 @@ def simulate(archive: Archive, config: Strategy) -> dict:
               'fees': order.fee + exit_fee, 'payout': payout, 'profit': payout - cost,
               'price_source': 'POLYMARKET_TAPE_1M', 'execution': 'HYPOTHETICAL',
               'archive_source': reference.source, 'indicators': entry_indicators,
-              'signal_indicators': indicators, 'has_live_stats': False}
+              'signal_indicators': indicators, 'has_live_stats': bool(observed_stats),
+              'statistics_provider': config.statistics_provider if observed_stats else None,
+              'statistics_availability': ('MODELED' if config.statistics_provider == STATSBOMB_RECONSTRUCTED
+                                          else 'DECLARED') if observed_stats else None,
+              'statistics_fields': sorted(observed_stats)}
         operations.append(op)
         heappush(opened, (exit_at, len(operations), op))
+    limitations = ['Preços de negociações agregados por minuto; fila e livro não observados.',
+                   'Execuções hipotéticas. Volume agregado não garante disponibilidade de liquidez.',
+                   'Liquidez no filtro representa volume negociado na barra, não profundidade do livro.']
+    if not config.statistics_provider or not archive.statistics:
+        limitations.append('Nenhum provedor de estatísticas temporais selecionado com dados disponíveis.')
+    else:
+        limitations.append('Estatísticas dependem da cobertura e disponibilidade temporal do provedor selecionado.')
     return {'config': config.model_dump(), 'source': archive.source, 'coverage': counts,
             'operations': sorted(operations, key=lambda op: (op['exit_at'], op['game_id'])),
-            'limitations': ['Preços de negociações agregados por minuto; fila e livro não observados.',
-                            'Execuções hipotéticas. Volume agregado não garante disponibilidade de liquidez.',
-                            'Apenas dados de placar e tempo; estatísticas de pressão e xG ausentes.',
-                            'Liquidez no filtro representa volume negociado na barra, não profundidade do livro.']}
+            'limitations': limitations}

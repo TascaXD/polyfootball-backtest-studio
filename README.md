@@ -47,6 +47,9 @@ O conjunto atual de partidas ligadas à Polymarket é de um torneio. A base comp
 Em **Portfólio**, selecione backtests para consultar sobreposição de partidas,
 simultaneidade, cenários de pesos e bootstrap empírico por partida. Os pesos
 escalam resultados já simulados de bancas independentes.
+Informe uma banca compartilhada opcional para reaplicar a restrição de caixa
+às operações existentes. O cenário mantém os valores originais e não refaz
+os sinais ou a liquidez.
 
 Em **Histórico**, importe CSV/XLSX compatível com as colunas do relatório
 Layback e informe origem, moeda e versão quando conhecidas. O registro SQLite
@@ -60,6 +63,18 @@ Para Real × esperado, importe JSON com uma lista de objetos contendo
 `payoff_0` e, quando liquidado, `outcome` igual a 0 ou 1. Datas exigem fuso.
 Payoffs devem incluir custos na mesma moeda. A validação temporal depende
 das datas declaradas. Os resultados incluem Brier e faixas de calibração.
+O Monte Carlo usa os payoffs declarados e resultados binários independentes,
+com semente fixa. Correlação e capital simultâneo ficam fora desse cenário.
+
+Em **Otimização**, a seleção walk-forward escolhe a variante no treino e
+avalia apenas a escolhida na janela seguinte. Resultados ainda não resolvidos
+no corte são excluídos do treino. O diagnóstico por blocos compara o maior
+P/L médio diário entre variantes elegíveis e é exploratório. A seleção usa
+yield, portanto o diagnóstico não testa diretamente o critério de seleção.
+
+A reconstrução local de eventos StatsBomb e suas limitações estão em
+[fontes temporais](ia/f1/FONTES_TEMPORAIS.md). O atraso de disponibilidade é
+uma hipótese explícita e o vínculo entre partidas exige revisão.
 
 Os relatórios oferecem dimensões de entrada por dia, hora e dia da semana
 em BRT. Dados e registros privados permanecem em `data/`.
