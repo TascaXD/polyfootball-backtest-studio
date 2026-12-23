@@ -2,6 +2,10 @@
 
 Aplicativo local de backtest de futebol com dados históricos da Polymarket e relatórios inspirados no Backtest Layback. Mantém configurações e resultados no computador.
 
+## Prévia
+
+![PolyFootball Backtest Studio](docs/screenshots/polyfootball-studio.png)
+
 ## Abrir
 
 Execute `iniciar.cmd` na raiz. A interface abre em `http://127.0.0.1:8000`. Para encerrar, use Ctrl+C na janela do servidor.
