@@ -42,3 +42,24 @@ npm run build
 Os preços da Copa provêm de barras de negociações. Liquidez de livro, prioridade de fila, preço executável, taxas históricas exatas por contrato e instante real de liberação de capital precisam de cobertura adicional. Os fills são cenários hipotéticos. O modelo Poisson é uma ferramenta matemática isolada; preço reconstruído não entra silenciosamente na simulação de preços observados.
 
 O conjunto atual de partidas ligadas à Polymarket é de um torneio. A base complementar de três anos não contém os estados ao vivo nem preços Polymarket necessários para um backtest comparável. A fórmula LAY CASA original foi preservada, mas faltam seus indicadores temporais, como xG, cruzamentos certos e posse. Os controles de placar são variantes de pesquisa. O uso de portfólio agrega bancas independentes; a prévia filtra operações existentes sem recalcular banca ou decisões. A plataforma é local, de pesquisa offline, e não inclui ordens reais. A [restrição geográfica oficial](https://docs.polymarket.com/api-reference/geoblock) deve ser reavaliada antes de qualquer proposta operacional.
+# Análises de risco e histórico
+
+Em **Portfólio**, selecione backtests para consultar sobreposição de partidas,
+simultaneidade, cenários de pesos e bootstrap empírico por partida. Os pesos
+escalam resultados já simulados de bancas independentes.
+
+Em **Histórico**, importe CSV/XLSX compatível com as colunas do relatório
+Layback e informe origem, moeda e versão quando conhecidas. O registro SQLite
+local mantém revisões e deduplica operações. Arquivos sem ID único usam uma
+identidade composta sujeita a ambiguidades. Relatórios antigos resumidos
+precisam ser reimportados para preencher o registro individual.
+
+Em **Auditoria**, consulte a estabilidade por blocos e a janela recente.
+Para Real × esperado, importe JSON com uma lista de objetos contendo
+`probability`, `training_cutoff`, `forecast_at`, `entry_at`, `payoff_1`,
+`payoff_0` e, quando liquidado, `outcome` igual a 0 ou 1. Datas exigem fuso.
+Payoffs devem incluir custos na mesma moeda. A validação temporal depende
+das datas declaradas. Os resultados incluem Brier e faixas de calibração.
+
+Os relatórios oferecem dimensões de entrada por dia, hora e dia da semana
+em BRT. Dados e registros privados permanecem em `data/`.

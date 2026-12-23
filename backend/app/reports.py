@@ -2,13 +2,13 @@
 
 from calendar import monthrange
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_FLOOR, Decimal
 from itertools import groupby
 from math import isfinite, sqrt
 
 DEFAULT_WIDTHS = {'odd': 0.25, 'minute': 5}
-DIMENSIONS = ('odd', 'minute', 'score', 'league', 'home_team', 'away_team', 'game',
+DIMENSIONS = ('entry_day_brt', 'entry_hour_brt', 'entry_weekday_brt', 'odd', 'minute', 'score', 'league', 'home_team', 'away_team', 'game',
               'market', 'selection', 'price_source', 'execution', 'archive_source')
 MISSING = 'Sem dados'
 
@@ -103,6 +103,16 @@ def _summary(operations, initial_bank=0, coverage=None, month_count=None, order_
 
 
 def _field(op, field):
+    if field in ('entry_day_brt', 'entry_hour_brt', 'entry_weekday_brt'):
+        timestamp = datetime.fromisoformat(op['entry_at'])
+        if timestamp.tzinfo is None:
+            return None
+        local = timestamp.astimezone(timezone(timedelta(hours=-3)))
+        if field == 'entry_day_brt':
+            return local.date().isoformat()
+        if field == 'entry_hour_brt':
+            return f'{local.hour:02d}h'
+        return ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'][local.weekday()]
     if field in ('home_team', 'away_team'):
         teams = op.get('game', '').split(' vs. ', 1)
         return teams[0 if field == 'home_team' else 1] if len(teams) == 2 else None
@@ -319,11 +329,14 @@ AUDIT_PROMPT = (
 
 
 def audit_payload(result, sensitivity=None):
+    from backend.app.stability import stability_report
+
     full = report(result)
     return {'config': full['config'], 'summary': full['summary'], 'coverage': full['coverage'],
             'source': full.get('source'), 'monthly': full['monthly'], 'yearly': full['yearly'],
             'year_blocks': full['year_blocks'], 'recent_6_months': full['recent_6_months'],
             'breakdowns': full['breakdowns'], 'sensitivity': sensitivity or [],
+            'stability': stability_report(result['operations']),
             'limitations': full.get('limitations', []), 'prompt': AUDIT_PROMPT}
 
 
@@ -338,6 +351,8 @@ def _correlation(a, b):
 
 def portfolio(results):
     """Combine independent bankroll scenarios; no shared-capital execution is implied."""
+    from backend.app.risk_analytics import portfolio_risk
+
     operations, comparisons, daily = [], [], []
     bank = 0.0
     for index, result in enumerate(results):
@@ -353,6 +368,6 @@ def portfolio(results):
     series = [[days.get(date, 0.0) for date in dates] for days in daily]
     combined = report({'operations': operations, 'config': {'initial_bank': bank}, 'coverage': {},
                        'limitations': ['Portfólio de bancas independentes. Correlação de P/L diário realizado.']})
-    return {**combined, 'strategies': comparisons,
+    return {**combined, 'strategies': comparisons, 'risk': portfolio_risk(results),
             'correlation': [[_correlation(a, b) for b in series] for a in series],
             'correlation_days': len(dates)}

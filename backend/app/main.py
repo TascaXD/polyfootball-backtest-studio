@@ -16,8 +16,10 @@ from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend.app.dataset import Archive, load_archive
+from backend.app.expectation import evaluate_expectations
 from backend.app.presets import presets
 from backend.app.realized import import_history
+from backend.app.realized_history import load_operations, save_operations
 from backend.app.reports import audit_payload, breakdown, cross, portfolio, preview, report
 from backend.app.simulator import Strategy, _eligible_games, simulate
 
@@ -69,6 +71,18 @@ def _save(directory: Path, identifier: UUID, payload: dict):
 @app.get('/api/health')
 def health():
     return {'status': 'ok', 'mode': 'offline_research'}
+
+
+class ExpectationRequest(BaseModel):
+    operations: list[dict] = Field(max_length=10000)
+
+
+@app.post('/api/expectations')
+def expectations(request: ExpectationRequest):
+    try:
+        return evaluate_expectations(request.operations)
+    except (ValueError, OverflowError) as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @app.get('/api/catalog')
@@ -235,7 +249,8 @@ def _spreadsheet_value(value):
 
 
 @app.post('/api/realized/import')
-async def upload_realized(request: Request, currency: str = 'UNKNOWN'):
+async def upload_realized(request: Request, currency: str = 'UNKNOWN',
+                          source: str = 'layback', version: str | None = None):
     payload = bytearray()
     async for chunk in request.stream():
         payload.extend(chunk)
@@ -243,6 +258,8 @@ async def upload_realized(request: Request, currency: str = 'UNKNOWN'):
             raise HTTPException(413, 'Arquivo acima de 25 MB')
     try:
         result = import_history(bytes(payload), currency)
+        result['registry'] = save_operations(REALIZED / 'operations.sqlite', bytes(payload),
+                                             currency, source, version)
     except (ValueError, OSError, UnicodeError, csv.Error, BadZipFile) as exc:
         raise HTTPException(422, str(exc)) from exc
     identifier = uuid4()
@@ -255,6 +272,20 @@ async def upload_realized(request: Request, currency: str = 'UNKNOWN'):
 @app.get('/api/realized')
 def realized_list():
     return [json.loads(p.read_text(encoding='utf-8')) for p in sorted(REALIZED.glob('*.json'))]
+
+
+@app.get('/api/operations')
+def realized_operations(source: str | None = None, bot_id: str | None = None,
+                        revisions: bool = False, offset: int = 0, limit: int = 100):
+    if offset < 0 or not 1 <= limit <= 1000:
+        raise HTTPException(422, 'Paginação inválida')
+    operations = load_operations(REALIZED / 'operations.sqlite', revisions=revisions)
+    if source is not None:
+        operations = [item for item in operations if item['source'] == source]
+    if bot_id is not None:
+        operations = [item for item in operations if item['bot_id'] == bot_id]
+    return {'total': len(operations), 'offset': offset, 'limit': limit,
+            'items': operations[offset:offset + limit]}
 
 
 @app.get('/api/realized/{identifier}')
@@ -321,8 +352,9 @@ def replay(game_id: str, market: str = 'OVER_0_5_HT'):
 
 
 @app.get('/api/replay/{game_id}/similar')
-def similar_games(game_id: str, minute: int = 20, market: str = 'OVER_0_5_HT', max_price_diff: float = .1):
-    if not 1 <= minute <= 90 or not 0 <= max_price_diff <= 1:
+def similar_games(game_id: str, minute: int = 20, market: str = 'OVER_0_5_HT',
+                  max_price_diff: float = .1, score_mode: str = 'exact'):
+    if not 1 <= minute <= 90 or not 0 <= max_price_diff <= 1 or score_mode not in ('exact', 'total', 'any'):
         raise HTTPException(422, 'Minuto ou distância inválida')
     a = _archive()
     if game_id not in a.games:
@@ -355,7 +387,10 @@ def similar_games(game_id: str, minute: int = 20, market: str = 'OVER_0_5_HT', m
             continue
         other, other_price, contract = obs
         distance = abs(other_price - price)
-        if (other.score_h, other.score_a) == (state.score_h, state.score_a) and distance <= max_price_diff:
+        same_score = (other.score_h, other.score_a) == (state.score_h, state.score_a)
+        same_total = other.score_h + other.score_a == state.score_h + state.score_a
+        score_matches = score_mode == 'any' or same_score or (score_mode == 'total' and same_total)
+        if score_matches and distance <= max_price_diff:
             matches.append({'game_id': game.game_id, 'game': game.title, 'minute': minute,
                             'score': f'{other.score_h}-{other.score_a}', 'price': other_price,
                             'distance': distance, 'outcome': contract.label_first if contract.winning_index == 0

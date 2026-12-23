@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
+import PortfolioRisk from "./PortfolioRisk";
+import ExpectationPanel from "./ExpectationPanel";
+import OperationRegistry from "./OperationRegistry";
 
 const DEFAULT = {
   name: "Over 0.5 HT · controle",
@@ -64,6 +67,9 @@ const marketOptions = (catalog) =>
       )
     : MARKETS;
 const DIMENSIONS = {
+  entry_day_brt: "Dia da entrada · BRT",
+  entry_hour_brt: "Hora da entrada · BRT",
+  entry_weekday_brt: "Dia da semana · BRT",
   odd: "Odds",
   minute: "Minuto",
   score: "Placar",
@@ -1462,6 +1468,8 @@ function CrossTable({ data }) {
 }
 
 function Replay({ game, market, setGame, setMarket, execute }) {
+  const [priceDistance, setPriceDistance] = useState(0.1);
+  const [scoreMode, setScoreMode] = useState("exact");
   const [games, setGames] = useState([]),
     [data, setData] = useState(null),
     [index, setIndex] = useState(0),
@@ -1637,7 +1645,7 @@ function Replay({ game, market, setGame, setMarket, execute }) {
                 onClick={async () => {
                   const a = await execute(() =>
                     api(
-                      `/replay/${encodeURIComponent(game)}/similar?minute=${s.minute}&market=${market}&max_price_diff=.1`,
+                      `/replay/${encodeURIComponent(game)}/similar?${new URLSearchParams({ minute: s.minute, market, max_price_diff: priceDistance, score_mode: scoreMode })}`,
                     ),
                   );
                   if (a) setSimilar(a);
@@ -1647,6 +1655,19 @@ function Replay({ game, market, setGame, setMarket, execute }) {
               </button>
             }
           >
+            <div className="toolbar">
+              <Field label="Diferença máxima de preço">
+                <input type="number" min="0" max="1" step="0.01" value={priceDistance}
+                  onChange={(e) => setPriceDistance(Number(e.target.value))} />
+              </Field>
+              <Field label="Critério de placar">
+                <select value={scoreMode} onChange={(e) => setScoreMode(e.target.value)}>
+                  <option value="exact">Placar exato</option>
+                  <option value="total">Total de gols</option>
+                  <option value="any">Qualquer placar</option>
+                </select>
+              </Field>
+            </div>
             {similar ? (
               <>
                 <p className="note">
@@ -1825,6 +1846,7 @@ function Auditor({ r, execute }) {
         title="Auditoria"
         text="Reúna as evidências, premissas e sensibilidade da estratégia."
       />
+      <ExpectationPanel execute={execute} api={api} />
       {!r ? (
         <Empty
           title="Nenhum backtest selecionado"
@@ -1867,7 +1889,35 @@ function Auditor({ r, execute }) {
                   Copiar para IA
                 </button>
               </div>
-              <pre>{JSON.stringify(audit, null, 2)}</pre>
+              {audit.stability && (
+                <div>
+                  <h3>Estabilidade temporal</h3>
+                  <p className="note">
+                    Janela recente de {audit.stability.window} operações.
+                    Amostra mínima de referência {audit.stability.minimum}.
+                  </p>
+                  <div className="table-wrap">
+                    <table>
+                      <thead><tr><th>Período</th><th>Operações</th><th>Resultado</th><th>Yield</th><th>Drawdown</th></tr></thead>
+                      <tbody>
+                        {[
+                          ...audit.stability.blocks.map((block, i) => ({ ...block, label: `Bloco ${i + 1}` })),
+                          { ...audit.stability.recent, label: "Recente" },
+                        ].map((block) => (
+                          <tr key={block.label}>
+                            <td>{block.label}</td><td>{block.count}</td>
+                            <td>{num(block.profit)}</td>
+                            <td>{block.yield_pct == null ? "—" : pct(block.yield_pct)}</td>
+                            <td>{num(block.max_drawdown)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {audit.stability.alerts.map((alert) => <p className="note" key={alert}>{alert}</p>)}
+                </div>
+              )}
+              <details><summary>Dados da auditoria</summary><pre>{JSON.stringify(audit, null, 2)}</pre></details>
             </>
           ) : (
             <p className="note">
@@ -1955,6 +2005,7 @@ function Portfolio({ runs, execute, onOpen }) {
       </Panel>
       {result && (
         <>
+          <PortfolioRisk risk={result.risk} strategies={result.strategies || []} />
           <Panel title="Resultado combinado">
             {result.summary && <Metrics r={result} />}
             <Curve points={result.equity} />
@@ -2038,6 +2089,8 @@ function History({ execute }) {
   const [records, setRecords] = useState([]),
     [file, setFile] = useState(null),
     [currency, setCurrency] = useState("UNKNOWN"),
+    [source, setSource] = useState("layback"),
+    [version, setVersion] = useState(""),
     [selected, setSelected] = useState(null);
   useEffect(() => {
     execute(() => api("/realized")).then((r) => {
@@ -2048,7 +2101,7 @@ function History({ execute }) {
     if (!file) return;
     const data = await execute(async () => {
       const response = await fetch(
-        `/api/realized/import?currency=${currency}`,
+        `/api/realized/import?${new URLSearchParams({ currency, source, ...(version ? { version } : {}) })}`,
         { method: "POST", body: file },
       );
       const value = await response.json();
@@ -2086,6 +2139,12 @@ function History({ execute }) {
               </option>
             ))}
           </select>
+          <select aria-label="Origem do relatório" value={source} onChange={(e) => setSource(e.target.value)}>
+            <option value="layback">Layback</option>
+            <option value="tradeball">TradeBall</option>
+            <option value="oddjusta">OddJusta</option>
+          </select>
+          <input aria-label="Versão informada" placeholder="Versão opcional" value={version} onChange={(e) => setVersion(e.target.value)} />
           <button className="primary" disabled={!file} onClick={upload}>
             Importar
           </button>
@@ -2095,6 +2154,7 @@ function History({ execute }) {
           ou simulada e a moeda do relatório devem ser verificadas.
         </p>
       </Panel>
+      <OperationRegistry execute={execute} api={api} />
       <Panel title="Relatórios importados">
         <div className="table-wrap">
           <table>
