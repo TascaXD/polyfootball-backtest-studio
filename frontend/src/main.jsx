@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import BacktestForm from "./BacktestForm";
+import PregamePanel from "./PregamePanel";
 import ReportCards from "./ReportCards";
 import { groupedEquity } from "./performance";
 
@@ -1237,6 +1238,7 @@ function Replay({ game, market, setGame, setMarket, execute }) {
   );
 }
 function App() {
+  const [universe, setUniverse] = useState('polymarket');
   const [page, setPage] = useState("backtest"),
     [config, setConfig] = useState({ ...DEFAULT }),
     [catalog, setCatalog] = useState(null),
@@ -1364,7 +1366,7 @@ function App() {
             <span className="tag">PESQUISA OFFLINE</span>
             <span className="muted">
               {catalog
-                ? `${catalog.games} jogos · ${catalog.contracts} contratos`
+                ? `Polymarket: ${catalog.games} jogos · Pré-jogo: ${catalog.pregame?.games ?? 0}`
                 : "Carregando catálogo…"}
             </span>
           </div>
@@ -1393,9 +1395,16 @@ function App() {
         )}
         {page === "backtest" && (
           <div className="simple-workspace">
+            <div className="toolbar" aria-label="Base de dados">
+              <button className={universe === 'polymarket' ? 'primary' : 'secondary'}
+                onClick={() => setUniverse('polymarket')}>Polymarket em jogo</button>
+              <button className={universe === 'pregame' ? 'primary' : 'secondary'}
+                onClick={() => setUniverse('pregame')}>Pré-jogo · Football-Data</button>
+            </div>
+            {universe === 'pregame' ? <PregamePanel api={api} inventory={catalog?.pregame} /> :
             <BacktestForm config={config} setConfig={setConfig} catalog={catalog} capabilities={capabilities}
               markets={marketOptions(catalog)} run={run} busy={busy}
-              reset={() => { setConfig({ ...DEFAULT }); setError(""); setNotice(""); }} />
+              reset={() => { setConfig({ ...DEFAULT }); setError(""); setNotice(""); }} />}
           </div>
         )}
         {page === "reports" && (

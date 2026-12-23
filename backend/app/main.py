@@ -21,6 +21,8 @@ from backend.app.dataset import load_archive
 from backend.app.expectation import evaluate_expectations
 from backend.app.form_capabilities import get_form_capabilities
 from backend.app.market_archive import summary as market_evidence_summary
+from backend.app.pregame import PregameConfig, simulate_pregame
+from backend.app.pregame import inventory as pregame_inventory
 from backend.app.presets import presets
 from backend.app.realized import import_history
 from backend.app.realized_history import load_operations, save_operations
@@ -28,6 +30,7 @@ from backend.app.reports import audit_payload, breakdown, cross, portfolio, prev
 from backend.app.robot_capabilities import check_strategy, load_profiles
 from backend.app.simulator import ARCHIVE_LEAGUE, Strategy, _eligible_games, simulate
 from backend.app.source_registry import SOURCES, fixture_detail, list_fixtures, registry_summary
+from backend.app.version import RUNTIME_REVISION
 from backend.app.walk_forward import (
     SWEEP_FIELDS,
     scoped_archive,
@@ -46,6 +49,19 @@ app = FastAPI(title='PolyFootball Backtest Studio', version='0.1.0')
 @app.get('/api/market-evidence')
 def market_evidence():
     return market_evidence_summary(DATA / 'market_evidence.sqlite')
+
+
+@app.get('/api/pregame/inventory')
+def pregame_coverage():
+    return pregame_inventory(DATA / 'backtest.duckdb')
+
+
+@app.post('/api/pregame/backtest')
+def pregame_backtest(config: PregameConfig):
+    try:
+        return simulate_pregame(DATA / 'backtest.duckdb', config)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=['localhost', '127.0.0.1', '[::1]'])
 
 
@@ -140,7 +156,8 @@ def _save(directory: Path, identifier: UUID, payload: dict):
 
 @app.get('/api/health')
 def health():
-    return {'status': 'ok', 'mode': 'offline_research', 'app_id': 'polyfootball-studio'}
+    return {'status': 'ok', 'mode': 'offline_research', 'app_id': 'polyfootball-studio',
+            'revision': RUNTIME_REVISION}
 
 
 @app.get('/api/form-capabilities')
@@ -186,6 +203,7 @@ def catalog():
                        max(g.start for g in a.games.values()).date().isoformat()],
             'available_stats': ['minute', 'score_h', 'score_a', 'score_total', 'odd_decimal', 'liquidity'],
             'football_results': football,
+            'pregame': pregame_inventory(database),
             'price_source': 'POLYMARKET_TAPE_1M', 'execution': 'HYPOTHETICAL'}
 
 

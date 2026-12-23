@@ -14,4 +14,5 @@
 - Reiniciar o servidor local para carregar os novos endpoints após atualização.
 - Arquivo de evidências de mercado em SQLite, com coleta pública Polymarket e importação autorizada Betfair/Layback. Comandos em MARKET_DATA.md.
 - Negócios públicos conciliados por token podem complementar barras. Livro, esportes e odds externas ainda exigem conciliação antes de simulações.
-- Consulta pública Gamma, livro e negócios validada; histórico de uma hora retornou vazio no mercado de teste.
+- Consulta pública validada. Pré-jogo separado usa 6.393 partidas Football-Data com odds e horário; não representa Polymarket.
+- Inicializador verifica revisão do servidor para evitar reabrir versões antigas.

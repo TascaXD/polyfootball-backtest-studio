@@ -9,6 +9,8 @@ import webbrowser
 import httpx
 import uvicorn
 
+from backend.app.version import RUNTIME_REVISION
+
 URL = 'http://127.0.0.1:8000'
 HOST = '127.0.0.1'
 PORT = 8000
@@ -23,6 +25,7 @@ def _is_polyfootball(url=URL):
         health = response.json()
         return (health.get('app_id') == 'polyfootball-studio'
                 and health.get('mode') == 'offline_research'
+                and health.get('revision') == RUNTIME_REVISION
                 and health.get('status') == 'ok')
     except (httpx.HTTPError, ValueError, AttributeError):
         return False

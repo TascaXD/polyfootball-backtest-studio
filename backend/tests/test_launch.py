@@ -9,6 +9,8 @@ def test_health_requires_application_identity(monkeypatch):
     monkeypatch.setattr(launch.httpx, 'get', Mock(return_value=response))
     assert not launch._is_polyfootball()
     response.json.return_value['app_id'] = 'polyfootball-studio'
+    assert not launch._is_polyfootball()
+    response.json.return_value['revision'] = launch.RUNTIME_REVISION
     assert launch._is_polyfootball()
 
 
