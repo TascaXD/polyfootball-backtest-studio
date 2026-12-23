@@ -32,6 +32,7 @@ class Rule(BaseModel):
 
 
 class Strategy(BaseModel):
+    statistics_provider: str | None = None
     model_config = ConfigDict(allow_inf_nan=False, extra='forbid')
     name: str = 'Over 0.5 HT · controle'
     market: str = 'OVER_0_5_HT'
@@ -102,10 +103,18 @@ class Strategy(BaseModel):
         return self
 
 
-def _state_values(state: Snapshot, odd: float, volume: float) -> dict:
-    return {'minute': state.minute, 'score_h': state.score_h, 'score_a': state.score_a,
+def _state_values(state: Snapshot, odd: float, volume: float, statistics=(), game_id=None,
+                  provider=None, max_age=3) -> dict:
+    row = {'minute': state.minute, 'score_h': state.score_h, 'score_a': state.score_a,
             'score_total': state.score_h + state.score_a, 'odd_decimal': odd,
             'liquidity': volume, 'volume_contracts': volume}
+    if statistics and provider:
+        from backend.app.temporal_stats import as_of
+
+        observed = as_of(statistics, game_id, provider, state.ts, max_age)
+        row.update({name: item.value for name, item in observed.items() if name not in row})
+        row['has_live_stats'] = bool(observed)
+    return row
 
 
 def _matches_rule(actual, rule: Rule) -> bool:
@@ -162,7 +171,7 @@ def _eligible_games(archive: Archive, config: Strategy):
 
 
 def _find_signal(game: Game, contract: Contract, bars: list[Candle], config: Strategy,
-                 market_bars: list[Candle]):
+                 market_bars: list[Candle], statistics=()):
     ends = [bar.ts + MINUTE for bar in bars]
     market_ends = [bar.ts + MINUTE for bar in market_bars]
     history = {}
@@ -173,7 +182,8 @@ def _find_signal(game: Game, contract: Contract, bars: list[Candle], config: Str
         market_bar = _reference(market_bars, market_ends, state.ts, config.max_price_age_min)
         if bar is None or market_bar is None:
             continue
-        row = _state_values(state, 1 / market_bar.close, bar.volume)
+        row = _state_values(state, 1 / market_bar.close, bar.volume, statistics,
+                            game.game_id, config.statistics_provider, config.max_state_age_min)
         history[state.minute] = row
         if not config.min_minute <= state.minute <= config.max_minute:
             continue
@@ -189,7 +199,7 @@ def _find_signal(game: Game, contract: Contract, bars: list[Candle], config: Str
 
 
 def _fill(game: Game, signal: Snapshot, reference: Candle, bars: list[Candle], config: Strategy,
-          market_bars: list[Candle]):
+          market_bars: list[Candle], statistics=()):
     arrival = signal.ts + timedelta(seconds=config.latency_seconds)
     deadline = arrival + timedelta(minutes=config.ttl_min)
     # Future changes invalidate pending entries, including changes within a tape bucket.
@@ -226,8 +236,11 @@ def _fill(game: Game, signal: Snapshot, reference: Candle, bars: list[Candle], c
                 continue
             observed = _reference(market_bars, market_ends, snapshot.ts, config.max_price_age_min)
             if observed:
-                history[snapshot.minute] = _state_values(snapshot, 1 / observed.close, observed.volume)
-        row = _state_values(current, entry_odd, bar.volume)
+                history[snapshot.minute] = _state_values(snapshot, 1 / observed.close, observed.volume,
+                                                          statistics, game.game_id, config.statistics_provider,
+                                                          config.max_state_age_min)
+        row = _state_values(current, entry_odd, bar.volume, statistics, game.game_id,
+                            config.statistics_provider, config.max_state_age_min)
         history[current.minute] = row
         passed, entry_indicators = _conditions(row, history, config)
         if passed:
@@ -283,12 +296,14 @@ def simulate(archive: Archive, config: Strategy) -> dict:
         index = 0 if config.side == 'BACK' else 1
         token = contract.token_first if index == 0 else contract.token_second
         bars = archive.candles.get(token, [])
-        signal = _find_signal(game, contract, bars, config, archive.candles.get(contract.token_first, []))
+        signal = _find_signal(game, contract, bars, config, archive.candles.get(contract.token_first, []),
+                              archive.statistics)
         if not signal:
             continue
         counts['signals'] += 1
         state, reference, indicators, market_odd = signal
-        entry = _fill(game, state, reference, bars, config, archive.candles.get(contract.token_first, []))
+        entry = _fill(game, state, reference, bars, config, archive.candles.get(contract.token_first, []),
+                      archive.statistics)
         if not entry:
             counts['unfilled'] += 1
             continue

@@ -1,6 +1,6 @@
 """Read-only adapter for the public TickFoundry World Cup archive."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -57,6 +57,7 @@ class Archive:
     contracts: list[Contract]
     candles: dict[str, list[Candle]]
     source: str = "TickFoundry/Kaggle World Cup 2026 v2"
+    statistics: tuple = field(default_factory=tuple)
 
 
 REQUIRED = {
@@ -185,4 +186,6 @@ def load_archive(directory: Path | str = "data", limit: int | None = None) -> Ar
             ORDER BY p.token_id, p.ts
         """).fetchall():
             candles.setdefault(token, []).append(Candle(*bar))
-    return Archive(games, contracts, candles)
+    from backend.app.temporal_stats import load_snapshots
+
+    return Archive(games, contracts, candles, statistics=load_snapshots(root / 'statistics.sqlite'))

@@ -16,3 +16,21 @@ def test_operations_import_and_revisions(tmp_path, monkeypatch):
     assert operations['total'] == 1
     assert operations['items'][0]['version'] == 'v1'
     assert client.get('/api/operations?limit=0').status_code == 422
+
+
+def test_summary_failure_can_be_recovered(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, 'REALIZED', tmp_path)
+    client = TestClient(main.app, base_url='http://127.0.0.1:8000')
+    report = b'bot;stake;netPl\nA;10;2\n'
+    save = main._save
+
+    def fail_save(*args):
+        raise OSError('disk failure')
+
+    monkeypatch.setattr(main, '_save', fail_save)
+    assert client.post('/api/realized/import', content=report).status_code == 503
+    monkeypatch.setattr(main, '_save', save)
+    recovered = client.post('/api/realized/import', content=report)
+    assert recovered.status_code == 200
+    assert recovered.json()['registry']['unchanged'] == 1
+    assert len(client.get('/api/realized').json()) == 1

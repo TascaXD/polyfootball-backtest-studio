@@ -29,7 +29,7 @@ def _digest(value):
 
 def parse_operations(payload: bytes, currency='UNKNOWN', source='layback', version=None):
     """Preserva campos ausentes e a origem. IDs compostos são aproximações explícitas."""
-    import_history(payload, currency)  # Reuse size, format and financial validation.
+    import_history(payload, currency)  # Reuse size and format validation.
     rows = _read(payload)
     header = {_key(name): index for index, name in enumerate(rows[0])}
     operations = []
@@ -44,6 +44,12 @@ def parse_operations(payload: bytes, currency='UNKNOWN', source='layback', versi
                     return row[index]
             return None
 
+        stake = _decimal(get('firstbetliability', 'stake'))
+        if stake is None or stake <= 0:
+            stake = _decimal(get('stake'))
+        profit = _decimal(get('netpl'))
+        if stake is None or stake <= 0 or profit is None:
+            continue
         operation = {
             'source': source, 'currency': currency,
             'source_id': _text(get('operationid', 'idoperacao', 'betid', 'idaposta')),
@@ -55,7 +61,7 @@ def parse_operations(payload: bytes, currency='UNKNOWN', source='layback', versi
             'entry_time': _text(get('datadaaposta', 'date')),
             'entry_minute': _number(get('minutodeentrada')),
             'exit_minute': _number(get('minutodesaida')),
-            'stake': _number(get('firstbetliability', 'stake')),
+            'stake': str(stake) if stake is not None else None,
             'net_profit': _number(get('netpl')), 'gross_profit': _number(get('pl')),
             'commission': _number(get('commission')),
             'status': _text(get('status')),

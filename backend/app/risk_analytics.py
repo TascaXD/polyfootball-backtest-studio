@@ -69,8 +69,10 @@ def portfolio_risk(results, paths=1000, seed=42):
     def scenario(weights):
         if missing_times:
             return None
-        ordered = sorted(records, key=lambda row: row[3])
-        profits = [profit * weights[index] for index, _, _, _, profit in ordered]
+        settlements = defaultdict(float)
+        for index, _, _, exit_time, profit in records:
+            settlements[exit_time] += profit * weights[index]
+        profits = [settlements[time] for time in sorted(settlements)]
         bank = sum(b * w for b, w in zip(banks, weights, strict=True))
         return {'weights': weights, 'initial_bank': bank, 'profit': sum(profits),
                 'max_drawdown': _drawdown(profits, bank)}
@@ -109,9 +111,12 @@ def portfolio_risk(results, paths=1000, seed=42):
         return shared
     bootstrap = None
     if blocks and not missing_times and all(row[1] is not None for row in records):
-        # Ordenação interna preserva a sequência de liquidação dentro de cada jogo.
-        samples = [[profit for _, profit in sorted(block, key=lambda item: item[0])]
-                   for block in blocks.values()]
+        samples = []
+        for block in blocks.values():
+            settlements = defaultdict(float)
+            for exit_time, profit in block:
+                settlements[exit_time] += profit
+            samples.append([settlements[time] for time in sorted(settlements)])
         rng = Random(seed)
         profits, drawdowns = [], []
         for _ in range(paths):

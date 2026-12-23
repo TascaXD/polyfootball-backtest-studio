@@ -5,8 +5,9 @@ import io
 import json
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
+from hashlib import sha256
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from zipfile import BadZipFile
 
 from fastapi import FastAPI, HTTPException, Request
@@ -15,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from backend.app.coverage import strategy_coverage
 from backend.app.dataset import Archive, load_archive
 from backend.app.expectation import evaluate_expectations
 from backend.app.presets import presets
@@ -22,6 +24,7 @@ from backend.app.realized import import_history
 from backend.app.realized_history import load_operations, save_operations
 from backend.app.reports import audit_payload, breakdown, cross, portfolio, preview, report
 from backend.app.simulator import Strategy, _eligible_games, simulate
+from backend.app.walk_forward import bounded_config, expanding_windows
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / 'data'
@@ -30,6 +33,13 @@ STRATEGIES = DATA / 'strategies'
 REALIZED = DATA / 'realized'
 app = FastAPI(title='PolyFootball Backtest Studio', version='0.1.0')
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=['localhost', '127.0.0.1', '[::1]'])
+
+
+@app.post('/api/strategy-coverage')
+def coverage_for_strategy(config: Strategy):
+    archive = _archive()
+    games = {game.game_id for game in _eligible_games(archive, config)}
+    return strategy_coverage(config, [s for s in archive.statistics if s.match_id in games], games)
 
 
 @app.middleware('http')
@@ -70,7 +80,7 @@ def _save(directory: Path, identifier: UUID, payload: dict):
 
 @app.get('/api/health')
 def health():
-    return {'status': 'ok', 'mode': 'offline_research'}
+    return {'status': 'ok', 'mode': 'offline_research', 'app_id': 'polyfootball-studio'}
 
 
 class ExpectationRequest(BaseModel):
@@ -97,7 +107,8 @@ def catalog():
             football = [{'league': league, 'matches': count, 'missing_ht': missing} for league, count, missing in
                         conn.execute('SELECT league_name, count(*), count(*) FILTER (WHERE ht_home IS NULL) '
                                      'FROM matches GROUP BY league_name ORDER BY league_name').fetchall()]
-    return {'source': a.source, 'games': len(a.games), 'contracts': len(a.contracts),
+    return {'source': a.source, 'statistics_providers': sorted({s.provider for s in a.statistics}),
+            'games': len(a.games), 'contracts': len(a.contracts),
             'candles': sum(len(b) for b in a.candles.values()), 'markets': sorted({c.market for c in a.contracts}),
             'teams': sorted({name for game in a.games.values() for name in game.title.split(' vs. ')}),
             'period': [min(g.start for g in a.games.values()).date().isoformat(),
@@ -262,10 +273,15 @@ async def upload_realized(request: Request, currency: str = 'UNKNOWN',
                                              currency, source, version)
     except (ValueError, OSError, UnicodeError, csv.Error, BadZipFile) as exc:
         raise HTTPException(422, str(exc)) from exc
-    identifier = uuid4()
+    identifier = uuid5(NAMESPACE_URL, json.dumps(
+        [sha256(payload).hexdigest(), currency, source, version], ensure_ascii=False))
     result['id'] = str(identifier)
     result['created_at'] = datetime.now(UTC).isoformat()
-    _save(REALIZED, identifier, result)
+    try:
+        if not (REALIZED / f'{identifier}.json').exists():
+            _save(REALIZED, identifier, result)
+    except OSError as exc:
+        raise HTTPException(503, 'Registro preservado. Repita a importação para recuperar o resumo.') from exc
     return result
 
 
@@ -308,6 +324,31 @@ class OptimizeRequest(BaseModel):
     values: list[float] = Field(min_length=2, max_length=30)
 
 
+class WalkForwardRequest(BaseModel):
+    config: Strategy
+    folds: int = Field(default=3, ge=2, le=5)
+
+
+@app.post('/api/walk-forward')
+def walk_forward(request: WalkForwardRequest):
+    archive = _archive()
+    try:
+        games = _eligible_games(archive, request.config)
+        selected = {game.game_id: game for game in games}
+        scoped = Archive(selected, [c for c in archive.contracts if c.game_id in selected],
+                         archive.candles, archive.source, archive.statistics)
+        windows = expanding_windows(games, request.folds)
+        results = []
+        for window in windows:
+            train = bounded_config(request.config, window['train_start'], window['train_end'])
+            test = bounded_config(request.config, window['test_start'], window['test_end'])
+            results.append({**window, 'train': report(simulate(scoped, train))['summary'],
+                            'test': report(simulate(scoped, test))['summary']})
+        return {'windows': results, 'warning': 'Configuração fixa. Seleção de variantes exige validação adicional.'}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @app.post('/api/optimize')
 def optimize(request: OptimizeRequest):
     allowed = {'min_minute', 'max_minute', 'min_odd', 'max_odd', 'ttl_min', 'spread_pct', 'stake'}
@@ -321,7 +362,7 @@ def optimize(request: OptimizeRequest):
     if split == games[0].start.date().isoformat():
         split = next(g.start.date().isoformat() for g in games if g.start.date() > games[0].start.date())
     selected = {game.game_id: game for game in games}
-    scoped = Archive(selected, [c for c in a.contracts if c.game_id in selected], a.candles, a.source)
+    scoped = Archive(selected, [c for c in a.contracts if c.game_id in selected], a.candles, a.source, a.statistics)
     results = []
     for value in request.values:
         try:

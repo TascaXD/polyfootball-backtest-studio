@@ -164,6 +164,35 @@ def validate(expression, indicators=None):
     _indicator_trees(expression, indicators)
 
 
+def dependencies(expression, indicators=None):
+    """Campos de origem e janelas exigidos pela expressão, incluindo indicadores."""
+    root, trees = _indicator_trees(expression, indicators)
+    fields, windows = set(), set()
+
+    def visit(node):
+        if isinstance(node, ast.Name):
+            if node.id in trees:
+                visit(trees[node.id])
+            else:
+                fields.add(node.id)
+        elif isinstance(node, ast.BinOp):
+            visit(node.left)
+            visit(node.right)
+        elif isinstance(node, ast.UnaryOp):
+            visit(node.operand)
+        elif isinstance(node, ast.Call):
+            if node.func.id in _FUNCTIONS:
+                for argument in node.args:
+                    visit(argument)
+            else:
+                field, minutes = _delta_arguments(node)
+                windows.add(minutes)
+                visit(ast.Name(id=field))
+
+    visit(root)
+    return {'fields': sorted(fields), 'history_minutes': sorted(windows)}
+
+
 def _field_value(name, row):
     if name in ("score_total", "red_total"):
         field = name.removesuffix("_total")

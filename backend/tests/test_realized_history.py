@@ -1,6 +1,6 @@
 import pytest
 
-from backend.app.realized_history import load_operations, save_operations
+from backend.app.realized_history import load_operations, parse_operations, save_operations
 
 
 def report(profit, bot='Bot A'):
@@ -22,3 +22,11 @@ def test_ambiguous_batch_rejected(tmp_path):
     payload = report('1.9') + b'1;Bot A;2;3;2025-01-02;10;3;2;0.1\n'
     with pytest.raises(ValueError, match='ambígua'):
         save_operations(tmp_path / 'history.sqlite', payload)
+
+
+def test_invalid_rows_and_liability_fallback():
+    payload = (b'bot;stake;firstBetLiability;netPl\n'
+               b'A;10;0;2\nB;-1;0;2\nC;10;4;invalid\n')
+    operations = parse_operations(payload)
+    assert len(operations) == 1
+    assert operations[0]['stake'] == '10'

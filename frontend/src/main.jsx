@@ -38,6 +38,7 @@ const DEFAULT = {
   stop_loss_pct: 30,
   take_profit_pct: 30,
   indicators: {},
+  statistics_provider: null,
   rules: [],
   rule_groups: [],
   include_leagues: [],
@@ -370,6 +371,17 @@ function Bars({ rows }) {
   );
 }
 function StrategyForm({ config, setConfig, catalog, run, save, busy }) {
+  const [coverage, setCoverage] = useState(null);
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      api("/strategy-coverage", config)
+        .then((value) => { if (active) setCoverage(value); })
+        .catch(() => { if (active) setCoverage(null); });
+    }, 500);
+    setCoverage(null);
+    return () => { active = false; clearTimeout(timer); };
+  }, [config]);
   const [presets, setPresets] = useState([]);
   const [presetNote, setPresetNote] = useState("");
   const [groupText, setGroupText] = useState(
@@ -491,6 +503,19 @@ function StrategyForm({ config, setConfig, catalog, run, save, busy }) {
             </select>
           </Field>
           {presetNote && <p className="note">{presetNote}</p>}
+          <Field label="Fonte de estatísticas">
+            <select value={config.statistics_provider || ""} onChange={(e) => set("statistics_provider", e.target.value || null)}>
+              <option value="">Sem fonte adicional</option>
+              {(catalog?.statistics_providers || []).map((provider) => <option key={provider} value={provider}>{provider}</option>)}
+            </select>
+          </Field>
+          {coverage && Object.entries(coverage.expressions).some(([, item]) => item.missing_fields.length > 0) && (
+            <p className="note" role="status">
+              Campos ausentes no adaptador atual · {Object.entries(coverage.expressions)
+                .filter(([, item]) => item.missing_fields.length > 0)
+                .map(([name, item]) => `${name}: ${item.missing_fields.join(", ")}`).join(" · ")}
+            </p>
+          )}
         </>
       )}
       <div className="form-section">
@@ -1737,6 +1762,7 @@ function PageHeader({ title, text, action }) {
   );
 }
 function Optimize({ config, execute }) {
+  const [walk, setWalk] = useState(null);
   const [field, setField] = useState("min_minute"),
     [values, setValues] = useState("10, 15, 20, 25"),
     [result, setResult] = useState(null);
@@ -1752,6 +1778,21 @@ function Optimize({ config, execute }) {
   }
   return (
     <>
+      <Panel title="Validação walk-forward">
+        <button className="secondary" onClick={async () => {
+          const result = await execute(() => api("/walk-forward", { config, folds: 3 }));
+          if (result) setWalk(result);
+        }}>Validar configuração em três janelas</button>
+        {walk && <>
+          <p className="note">{walk.warning}</p>
+          <div className="table-wrap"><table>
+            <thead><tr><th>Início teste</th><th>Fim teste</th><th>Operações</th><th>Yield teste</th></tr></thead>
+            <tbody>{walk.windows.map((w) => <tr key={w.test_start}>
+              <td>{w.test_start}</td><td>{w.test_end}</td><td>{w.test.total_bets}</td><td>{pct(w.test.yield_pct)}</td>
+            </tr>)}</tbody>
+          </table></div>
+        </>}
+      </Panel>
       <PageHeader
         title="Otimização"
         text="Varie um parâmetro e compare treino e teste temporal."
