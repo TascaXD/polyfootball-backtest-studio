@@ -158,7 +158,12 @@ def catalog():
             football = [{'league': league, 'matches': count, 'missing_ht': missing} for league, count, missing in
                         conn.execute('SELECT league_name, count(*), count(*) FILTER (WHERE ht_home IS NULL) '
                                      'FROM matches GROUP BY league_name ORDER BY league_name').fetchall()]
+    statistic_fields = {}
+    for snapshot in a.statistics:
+        if snapshot.field.isidentifier():
+            statistic_fields.setdefault(snapshot.provider, set()).add(snapshot.field)
     return {'source': a.source, 'statistics_providers': sorted({s.provider for s in a.statistics}),
+            'statistics_fields': {provider: sorted(fields) for provider, fields in statistic_fields.items()},
             'games': len(a.games), 'contracts': len(a.contracts),
             'candles': sum(len(b) for b in a.candles.values()), 'markets': sorted({c.market for c in a.contracts}),
             'teams': sorted({name for game in a.games.values() for name in game.title.split(' vs. ')}),

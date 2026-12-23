@@ -1,6 +1,6 @@
 # PolyFootball Backtest Studio
 
-Aplicativo local de pesquisa de estratégias de futebol com dados históricos da Polymarket e relatórios inspirados nas funcionalidades do Backtest Layback. Mantém configurações, resultados e importações no computador.
+Aplicativo local de backtest de futebol com dados históricos da Polymarket e relatórios inspirados no Backtest Layback. Mantém configurações e resultados no computador.
 
 ## Abrir
 
@@ -21,13 +21,25 @@ Os arquivos históricos ficam em `data/`, excluídos do Git. Consulte [viabilida
 
 ## Recursos disponíveis
 
+A interface principal tem duas áreas, **Novo backtest** e **Relatórios**. Configure mercado,
+entrada, gestão, saída e período. Condições, times, competições e premissas técnicas ficam
+em seções recolhidas. Após executar, o relatório abre automaticamente. É possível editar
+a configuração de um relatório e testar outra versão.
+
+O formulário segue a organização do [manual do Layback Bot para Polymarket](https://bot-polymarket.layback.trade/guia).
+A equivalência é parcial. Não há histórico de odds de exchange Layback ligado ao simulador.
+Gap real, ticks, liquidez de livro, correspondência parcial e filtros compostos de saída
+exigem dados ou implementação adicionais. Volume na barra não representa liquidez de livro.
+Os módulos anteriores de análise e importação continuam disponíveis pela API ou pelos
+comandos documentados, fora da navegação principal.
+
 O catálogo local de fontes e a verificação declarativa de opções dos robôs estão descritos em
 [Base de fontes](ia/f1/BASE_FONTES.md). A importação é local e não altera a base do simulador.
 
 - Construtor com mercados 1X2, totais de gols HT/FT/2H, condições, indicadores aritméticos, grupos AND/OR, placares, times, períodos, banca, taxas, risco e regras de saída.
 - Cenários de execução com preços históricos observados por minuto, limites, TTL, atraso, Maker/Taker e sensibilidade adversa. A posição LAY é representada pela compra do token oposto, usando responsabilidade em USDC.
 - Relatórios de curva acumulada, drawdown, períodos, faixas, combinações, prévia retrospectiva e operações individuais. Exportações Excel, CSV e JSON.
-- Replay, comparação de jogos, estratégias salvas, varredura de parâmetros com corte temporal, portfólio e payload para auditoria por IA local/manual.
+- Replay acessível pelas operações do relatório. A API também mantém recursos de varredura, portfólio e auditoria.
 - Importação de relatórios CSV/XLSX históricos com reconciliação de P/L, comissão e responsabilidade. Moeda e caráter real/simulado ficam explícitos.
 - Módulos opcionais de ingestão pública, Poisson matemático e coleta WebSocket limitada. A coleta só roda quando invocada explicitamente pelo CLI.
 
@@ -37,6 +49,7 @@ O catálogo local de fontes e a verificação declarativa de opções dos robôs
 .venv\Scripts\python.exe -m pytest -q
 .venv\Scripts\python.exe -m ruff check .
 cd frontend
+node --test tests\backtest-form.test.mjs
 npm run build
 ```
 
@@ -45,22 +58,22 @@ npm run build
 Os preços da Copa provêm de barras de negociações. Liquidez de livro, prioridade de fila, preço executável, taxas históricas exatas por contrato e instante real de liberação de capital precisam de cobertura adicional. Os fills são cenários hipotéticos. O modelo Poisson é uma ferramenta matemática isolada; preço reconstruído não entra silenciosamente na simulação de preços observados.
 
 O conjunto atual de partidas ligadas à Polymarket é de um torneio. A base complementar de três anos não contém os estados ao vivo nem preços Polymarket necessários para um backtest comparável. A fórmula LAY CASA original foi preservada, mas faltam seus indicadores temporais, como xG, cruzamentos certos e posse. Os controles de placar são variantes de pesquisa. O uso de portfólio agrega bancas independentes; a prévia filtra operações existentes sem recalcular banca ou decisões. A plataforma é local, de pesquisa offline, e não inclui ordens reais. A [restrição geográfica oficial](https://docs.polymarket.com/api-reference/geoblock) deve ser reavaliada antes de qualquer proposta operacional.
-# Análises de risco e histórico
+# Análises de risco e histórico pela API
 
-Em **Portfólio**, selecione backtests para consultar sobreposição de partidas,
+O endpoint de portfólio permite selecionar backtests para consultar sobreposição de partidas,
 simultaneidade, cenários de pesos e bootstrap empírico por partida. Os pesos
 escalam resultados já simulados de bancas independentes.
 Informe uma banca compartilhada opcional para reaplicar a restrição de caixa
 às operações existentes. O cenário mantém os valores originais e não refaz
 os sinais ou a liquidez.
 
-Em **Histórico**, importe CSV/XLSX compatível com as colunas do relatório
+O endpoint de histórico aceita CSV/XLSX compatível com as colunas do relatório
 Layback e informe origem, moeda e versão quando conhecidas. O registro SQLite
 local mantém revisões e deduplica operações. Arquivos sem ID único usam uma
 identidade composta sujeita a ambiguidades. Relatórios antigos resumidos
 precisam ser reimportados para preencher o registro individual.
 
-Em **Auditoria**, consulte a estabilidade por blocos e a janela recente.
+O endpoint de auditoria consulta a estabilidade por blocos e a janela recente.
 Para Real × esperado, importe JSON com uma lista de objetos contendo
 `probability`, `training_cutoff`, `forecast_at`, `entry_at`, `payoff_1`,
 `payoff_0` e, quando liquidado, `outcome` igual a 0 ou 1. Datas exigem fuso.
@@ -69,7 +82,7 @@ das datas declaradas. Os resultados incluem Brier e faixas de calibração.
 O Monte Carlo usa os payoffs declarados e resultados binários independentes,
 com semente fixa. Correlação e capital simultâneo ficam fora desse cenário.
 
-Em **Otimização**, a seleção walk-forward escolhe a variante no treino e
+Na API de otimização, a seleção walk-forward escolhe a variante no treino e
 avalia apenas a escolhida na janela seguinte. Resultados ainda não resolvidos
 no corte são excluídos do treino. O diagnóstico por blocos compara o maior
 P/L médio diário entre variantes elegíveis e é exploratório. A seleção usa

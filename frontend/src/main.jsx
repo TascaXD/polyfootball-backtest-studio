@@ -1,10 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
-import PortfolioRisk from "./PortfolioRisk";
-import ExpectationPanel from "./ExpectationPanel";
-import OperationRegistry from "./OperationRegistry";
-import { RobotCheck, SourceRegistryPanel } from "./SourceAndRobotPanels";
+import BacktestForm from "./BacktestForm";
 
 const DEFAULT = {
   name: "Over 0.5 HT · controle",
@@ -105,15 +102,6 @@ const exitLabels = {
   GOAL: "Saída após gol",
   STOP: "Stop gain/loss",
 };
-const statLabels = {
-  liquidity: "Volume negociado (contratos/barra)",
-  volume_contracts: "Volume negociado (contratos/barra)",
-  odd_decimal: "Odd decimal",
-  minute: "Minuto",
-  score_total: "Total de gols",
-  score_h: "Gols mandante",
-  score_a: "Gols visitante",
-};
 const num = (n, digits = 2) =>
   Number.isFinite(Number(n)) && n !== null && n !== ""
     ? Number(n).toLocaleString("pt-BR", {
@@ -155,16 +143,6 @@ async function api(route, body) {
     throw new Error(message || `Erro HTTP ${response.status}`);
   }
   return data;
-}
-function download(name, value) {
-  const url = URL.createObjectURL(
-    new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }),
-  );
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(url);
 }
 function Field({ label, children, full }) {
   return (
@@ -383,555 +361,6 @@ function Bars({ rows }) {
     </div>
   );
 }
-function StrategyForm({ config, setConfig, catalog, run, save, busy }) {
-  const [coverage, setCoverage] = useState(null);
-  useEffect(() => {
-    let active = true;
-    const timer = setTimeout(() => {
-      api("/strategy-coverage", config)
-        .then((value) => { if (active) setCoverage(value); })
-        .catch(() => { if (active) setCoverage(null); });
-    }, 500);
-    setCoverage(null);
-    return () => { active = false; clearTimeout(timer); };
-  }, [config]);
-  const [presets, setPresets] = useState([]);
-  const [presetNote, setPresetNote] = useState("");
-  const [groupText, setGroupText] = useState(
-    JSON.stringify(config.rule_groups || [], null, 2),
-  );
-  const [groupError, setGroupError] = useState("");
-  useEffect(() => {
-    api("/presets")
-      .then(setPresets)
-      .catch(() => {});
-  }, []);
-  useEffect(() => {
-    setGroupText(JSON.stringify(config.rule_groups || [], null, 2));
-    setGroupError("");
-  }, [config.rule_groups]);
-  const resetGroups = (groups) => {
-    setGroupText(JSON.stringify(groups || [], null, 2));
-    setGroupError("");
-  };
-  const set = (k, v) => setConfig((c) => ({ ...c, [k]: v }));
-  const field = (k, label, opts = {}) => (
-    <Field label={label} full={opts.full}>
-      <input
-        type={opts.type || "text"}
-        value={config[k] ?? ""}
-        min={opts.min}
-        max={opts.max}
-        step={opts.step}
-        placeholder={opts.placeholder}
-        onChange={(e) =>
-          set(
-            k,
-            opts.type === "number"
-              ? e.target.value === ""
-                ? null
-                : Number(e.target.value)
-              : e.target.value,
-          )
-        }
-        required={opts.required}
-      />
-    </Field>
-  );
-  const select = (k, label, options, full = false) => (
-    <Field label={label} full={full}>
-      <select value={config[k]} onChange={(e) => set(k, e.target.value)}>
-        {Object.entries(options).map(([v, text]) => (
-          <option key={v} value={v}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </Field>
-  );
-  const indicatorRows = Object.entries(config.indicators || {});
-  const fields = [
-    ...new Set([
-      ...(catalog?.available_stats || ["minute", "score_total", "odd_decimal"]),
-      ...indicatorRows.map(([key]) => key),
-    ]),
-  ];
-  function rule(i, patch) {
-    set(
-      "rules",
-      config.rules.map((r, j) => (i === j ? { ...r, ...patch } : r)),
-    );
-  }
-  function renameIndicator(old, fresh, expr) {
-    if (fresh !== old && Object.hasOwn(config.indicators, fresh)) return;
-    setConfig((c) => ({
-      ...c,
-      indicators: Object.fromEntries(
-        Object.entries(c.indicators).map(([k, v]) =>
-          k === old ? [fresh, expr] : [k, v],
-        ),
-      ),
-      rules: c.rules.map((r) => (r.field === old ? { ...r, field: fresh } : r)),
-    }));
-  }
-  return (
-    <form
-      className="builder"
-      onSubmit={(e) => {
-        e.preventDefault();
-        run();
-      }}
-    >
-      <div className="builder-title">
-        <div>
-          <span className="eyebrow">CONFIGURAÇÃO</span>
-          <h2>Nova estratégia</h2>
-        </div>
-        <button
-          type="button"
-          className="plain"
-          onClick={() => {
-            setConfig({ ...DEFAULT });
-            resetGroups(DEFAULT.rule_groups);
-            setPresetNote("");
-          }}
-        >
-          Limpar
-        </button>
-      </div>
-      <RobotCheck config={config} api={api} />
-      {presets.length > 0 && (
-        <>
-          <Field label="Carregar estratégia de referência" full>
-            <select
-              defaultValue=""
-              onChange={(e) => {
-                const p = presets.find((p) => p.id === e.target.value);
-                if (p) {
-                  setConfig({ ...DEFAULT, ...p.config });
-                  resetGroups(p.config.rule_groups || DEFAULT.rule_groups);
-                  const status = {
-                    pilot: "Controle piloto",
-                    control_without_indicator: "Controle sem indicador original",
-                    missing_live_statistics: "Estatísticas temporais incompletas",
-                  }[p.status] || p.status;
-                  setPresetNote(`${status}${p.note ? " · " + p.note : ""}`);
-                }
-                e.target.value = "";
-              }}
-            >
-              <option value="">Selecionar preset…</option>
-              {presets.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.config.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          {presetNote && <p className="note">{presetNote}</p>}
-          <Field label="Fonte de estatísticas">
-            <select value={config.statistics_provider || ""} onChange={(e) => set("statistics_provider", e.target.value || null)}>
-              <option value="">Sem fonte adicional</option>
-              {(catalog?.statistics_providers || []).map((provider) => <option key={provider} value={provider}>{provider}</option>)}
-            </select>
-          </Field>
-          {coverage && Object.entries(coverage.expressions).some(([, item]) => item.missing_fields.length > 0) && (
-            <p className="note" role="status">
-              Campos ausentes no adaptador atual · {Object.entries(coverage.expressions)
-                .filter(([, item]) => item.missing_fields.length > 0)
-                .map(([name, item]) => `${name}: ${item.missing_fields.join(", ")}`).join(" · ")}
-            </p>
-          )}
-          {coverage && Object.entries(coverage.expressions).some(([, item]) =>
-            Object.keys(item.games_with_field || {}).length > 0 || item.history_minutes?.length > 0) && (
-            <div className="note" role="status">
-              <p>Cobertura em {coverage.eligible_games} partidas elegíveis. A disponibilidade por minuto exige verificação.</p>
-              {Object.entries(coverage.expressions).map(([name, item]) => (
-                <p key={name}>{name} · {Object.entries(item.games_with_field || {})
-                  .map(([field, count]) => `${field}: ${count}/${coverage.eligible_games}`).join(" · ")}
-                  {item.status === "history_required" ? " · Exige histórico de valores" : ""}
-                </p>
-              ))}
-            </div>
-          )}
-        </>
-      )}
-      <div className="form-section">
-        <h3>Mercado & entrada</h3>
-        <div className="form-grid">
-          {field("name", "Nome da estratégia", { full: true, required: true })}
-          {select("market", "Mercado", marketOptions(catalog), true)}
-          {select("side", "Lado", {
-            BACK: "BACK · seleção",
-            LAY: "LAY · oposto",
-          })}
-          {field("score", "Placar (ou lista)", { placeholder: "0-0,1-1" })}
-          {field("min_minute", "Minuto inicial", {
-            type: "number",
-            min: 1,
-            max: 90,
-          })}
-          {field("max_minute", "Minuto final", {
-            type: "number",
-            min: 1,
-            max: 90,
-          })}
-          {field("min_odd", "Odd mínima", {
-            type: "number",
-            min: 1.01,
-            step: 0.01,
-          })}
-          {field("max_odd", "Odd máxima", {
-            type: "number",
-            min: 1.01,
-            step: 0.01,
-          })}
-          {field("start_date", "De (UTC)", { type: "date" })}
-          {field("end_date", "Até (UTC)", { type: "date" })}
-          {field("limit_games", "Limite de partidas", {
-            type: "number",
-            min: 1,
-            placeholder: "Todas",
-            full: true,
-          })}
-          {["teams", "exclude_teams"].map((k) => (
-            <Field
-              key={k}
-              label={k === "teams" ? "Incluir times" : "Excluir times"}
-              full
-            >
-              <select
-                multiple
-                size="3"
-                value={config[k] || []}
-                onChange={(e) =>
-                  set(
-                    k,
-                    [...e.target.selectedOptions].map((o) => o.value),
-                  )
-                }
-              >
-                {(catalog?.teams || []).map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </select>
-            </Field>
-          ))}
-          {["include_leagues", "exclude_leagues"].map((k) => (
-            <Field
-              key={k}
-              label={
-                k === "include_leagues"
-                  ? "Incluir competições"
-                  : "Excluir competições"
-              }
-              full
-            >
-              <select
-                multiple
-                size="2"
-                value={config[k] || []}
-                onChange={(e) =>
-                  set(
-                    k,
-                    [...e.target.selectedOptions].map((o) => o.value),
-                  )
-                }
-              >
-                {(catalog?.leagues || ["Copa do Mundo 2026"]).map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </select>
-            </Field>
-          ))}
-        </div>
-        {config.side === "LAY" && (
-          <p className="note">
-            Odds de entrada: seleção original. Stake: responsabilidade na
-            seleção oposta.
-          </p>
-        )}
-      </div>
-      <details className="form-section" open>
-        <summary>Gestão de banca & execução</summary>
-        <div className="form-grid">
-          {field("initial_bank", "Banca inicial (USDC)", {
-            type: "number",
-            min: 0.01,
-            step: 0.01,
-          })}
-          {field("stake", "Stake", { type: "number", min: 0.01, step: 0.01 })}
-          {select("stake_mode", "Gestão", {
-            FIXED_USDC: "Valor fixo",
-            PCT_BANK: "% da banca",
-          })}
-          {select("order_type", "Tipo de ordem", {
-            TAKER: "Taker",
-            MAKER: "Maker",
-          })}
-          {field("spread_pct", "Spread simulado (%)", {
-            type: "number",
-            min: 0,
-            max: 50,
-            step: 0.1,
-          })}
-          {field("latency_seconds", "Latência (s)", {
-            type: "number",
-            min: 0,
-            max: 120,
-          })}
-          {field("ttl_min", "TTL (min)", { type: "number", min: 1, max: 15 })}
-          {field("max_price_age_min", "Validade preço (min)", {
-            type: "number",
-            min: 1,
-            max: 15,
-          })}
-          {field("max_state_age_min", "Validade do estado (min)", {
-            type: "number",
-            min: 1,
-            max: 15,
-          })}
-          {field("fee_rate", "Taxa (coeficiente)", {
-            type: "number",
-            min: 0,
-            max: 1,
-            step: 0.001,
-          })}
-          {field("builder_fee_pct", "Builder fee (%)", {
-            type: "number",
-            min: 0,
-            step: 0.1,
-          })}
-          {field("maker_adverse_pct", "Maker adverso (%)", {
-            type: "number",
-            min: 0,
-            max: 100,
-            step: 1,
-          })}
-          {select("min_policy", "Mínimo de ordem", {
-            REJECT: "Rejeitar",
-            ADJUST: "Ajustar",
-          })}
-          {field("stop_red_daily", "Stop diário (USDC)", {
-            type: "number",
-            min: 0.01,
-            step: 0.01,
-            placeholder: "Desativado",
-            full: true,
-          })}
-        </div>
-        <div className="note">
-          Execução hipotética sobre negócios agregados. O filtro de volume
-          considera contratos negociados na barra.
-        </div>
-      </details>
-      <details className="form-section">
-        <summary>Regras de saída</summary>
-        <div className="form-grid">
-          {select(
-            "exit_mode",
-            "Saída",
-            {
-              SETTLEMENT: "Liquidação",
-              MINUTE: "Por minuto",
-              GOAL: "Após gol",
-              STOP: "Stop gain/loss",
-            },
-            true,
-          )}
-          {config.exit_mode === "MINUTE" &&
-            field("exit_minute", "Minuto de saída", {
-              type: "number",
-              min: 1,
-              max: 90,
-              full: true,
-            })}
-          {config.exit_mode === "STOP" && (
-            <>
-              {field("stop_loss_pct", "Stop loss (%)", {
-                type: "number",
-                min: 0,
-                max: 100,
-              })}
-              {field("take_profit_pct", "Take profit (%)", {
-                type: "number",
-                min: 0,
-              })}
-            </>
-          )}
-        </div>
-      </details>
-      <details className="form-section">
-        <summary>Indicadores & condições</summary>
-        <p className="note">
-          Fórmulas aritméticas e delta(campo, minutos). Dados ausentes reprovam
-          condições.
-        </p>
-        {indicatorRows.map(([name, expr]) => (
-          <div className="indicator" key={name}>
-            <input
-              aria-label="Nome do indicador"
-              defaultValue={name}
-              onBlur={(e) => renameIndicator(name, e.target.value, expr)}
-            />
-            <div className="inline">
-              <input
-                aria-label="Fórmula"
-                value={expr}
-                onChange={(e) =>
-                  set("indicators", {
-                    ...config.indicators,
-                    [name]: e.target.value,
-                  })
-                }
-              />
-              <button
-                type="button"
-                className="plain"
-                title="Remover indicador"
-                onClick={() =>
-                  set(
-                    "indicators",
-                    Object.fromEntries(
-                      indicatorRows.filter(([k]) => k !== name),
-                    ),
-                  )
-                }
-              >
-                ×
-              </button>
-            </div>
-          </div>
-        ))}
-        <button
-          type="button"
-          className="small-btn"
-          onClick={() => {
-            let n = 1;
-            while (Object.hasOwn(config.indicators, `ind_${n}`)) n++;
-            set("indicators", {
-              ...config.indicators,
-              [`ind_${n}`]: "score_total",
-            });
-          }}
-        >
-          + Indicador
-        </button>
-        {config.rules.map((r, i) => (
-          <div className="rule" key={i}>
-            <select
-              aria-label="Campo da condição"
-              value={r.field}
-              onChange={(e) => rule(i, { field: e.target.value })}
-            >
-              {[...new Set([...fields, r.field])].map((f) => (
-                <option key={f} value={f}>
-                  {statLabels[f] || f}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Operador"
-              value={r.op}
-              onChange={(e) =>
-                rule(i, {
-                  op: e.target.value,
-                  value: e.target.value === "between" ? [0, 1] : 0,
-                })
-              }
-            >
-              {["==", "!=", ">", ">=", "<", "<=", "between"].map((o) => (
-                <option key={o}>{o}</option>
-              ))}
-            </select>
-            <input
-              aria-label="Valor da condição"
-              type={r.op === "between" ? "text" : "number"}
-              step="any"
-              value={Array.isArray(r.value) ? r.value.join(",") : r.value}
-              onChange={(e) =>
-                rule(i, {
-                  value:
-                    r.op === "between"
-                      ? e.target.value.split(",").map(Number)
-                      : Number(e.target.value),
-                })
-              }
-            />
-            <button
-              type="button"
-              className="plain"
-              onClick={() =>
-                set(
-                  "rules",
-                  config.rules.filter((_, j) => j !== i),
-                )
-              }
-            >
-              ×
-            </button>
-          </div>
-        ))}
-        <button
-          type="button"
-          className="small-btn"
-          onClick={() =>
-            set("rules", [
-              ...config.rules,
-              { field: fields[0], op: ">=", value: 0 },
-            ])
-          }
-        >
-          + Condição
-        </button>
-        <p className="note">Todas as condições são combinadas por E (AND).</p>
-      </details>
-      <details className="form-section">
-        <summary>Grupos de condições (JSON)</summary>
-        <p className="note">
-          Grupos combinados por OU (OR); condições no grupo combinadas por E
-          (AND).
-        </p>
-        <textarea
-          aria-label="Grupos de condições JSON"
-          value={groupText}
-          onChange={(e) => {
-            setGroupText(e.target.value);
-            try {
-              const v = JSON.parse(e.target.value);
-              if (!Array.isArray(v)) throw Error("Use um array de grupos.");
-              setGroupError("");
-            } catch (err) {
-              setGroupError(err.message);
-            }
-          }}
-          onBlur={() => {
-            if (!groupError) set("rule_groups", JSON.parse(groupText));
-          }}
-        />
-        {groupError && <p className="negative">{groupError}</p>}
-      </details>
-      <div className="builder-actions">
-        <button
-          type="submit"
-          className="primary"
-          disabled={busy || !!groupError}
-        >
-          {busy ? "Executando…" : "▶ Executar backtest"}
-        </button>
-        <button
-          type="button"
-          className="secondary"
-          disabled={busy || !!groupError}
-          onClick={save}
-        >
-          Salvar estratégia
-        </button>
-      </div>
-    </form>
-  );
-}
-
 function Metrics({ r }) {
   const s = r.summary;
   const cards = [
@@ -1530,6 +959,10 @@ function CrossTable({ data }) {
   );
 }
 
+function PageHeader({ title, text }) {
+  return <div className="simple-heading"><div><h1>{title}</h1><p>{text}</p></div></div>;
+}
+
 function Replay({ game, market, setGame, setMarket, execute }) {
   const [priceDistance, setPriceDistance] = useState(0.1);
   const [scoreMode, setScoreMode] = useState("exact");
@@ -1788,658 +1221,29 @@ function Replay({ game, market, setGame, setMarket, execute }) {
     </>
   );
 }
-function PageHeader({ title, text, action }) {
-  return (
-    <div className="page-title">
-      <div>
-        <h1>{title}</h1>
-        <p>{text}</p>
-      </div>
-      {action}
-    </div>
-  );
-}
-function Optimize({ config, execute }) {
-  const [walk, setWalk] = useState(null);
-  const [minTrain, setMinTrain] = useState(5);
-  const [field, setField] = useState("min_minute"),
-    [values, setValues] = useState("10, 15, 20, 25"),
-    [result, setResult] = useState(null);
-  const parsedValues = values.split(",").map((v) => v.trim() === "" ? NaN : Number(v.trim()));
-  const validValues = parsedValues.length >= 2 && parsedValues.length <= 30 &&
-    parsedValues.every(Number.isFinite) && new Set(parsedValues).size === parsedValues.length;
-  async function run() {
-    const result = await execute(() =>
-      api("/optimize", {
-        config,
-        field,
-        values: parsedValues,
-      }),
-    );
-    if (result) setResult(result);
-  }
-  return (
-    <>
-      <Panel title="Validação walk-forward">
-          <button className="secondary" onClick={async () => {
-          const result = await execute(() => api("/walk-forward", { config, folds: 3 }));
-          if (result) setWalk(result);
-        }}>Validar configuração em três janelas</button>
-        <div className="toolbar">
-          <label>Mínimo de operações no treino{" "}
-            <input type="number" min="1" step="1" value={minTrain}
-              onChange={(e) => setMinTrain(Number(e.target.value))} />
-          </label>
-          <button className="secondary" disabled={!validValues || !Number.isInteger(minTrain) || minTrain < 1}
-            onClick={async () => {
-              const result = await execute(() => api("/walk-forward", {
-                config, folds: 3, field, min_train_operations: minTrain,
-                values: parsedValues,
-              }));
-              if (result) setWalk(result);
-            }}>Selecionar variante no treino</button>
-        </div>
-        {walk && <>
-          <p className="note">{walk.warning}</p>
-          <div className="table-wrap"><table>
-            <thead><tr><th>Início teste</th><th>Fim teste</th><th>Valor selecionado</th><th>Operações</th><th>Yield teste</th></tr></thead>
-            <tbody>{walk.windows.map((w) => <tr key={w.test_start}>
-              <td>{w.test_start}</td><td>{w.test_end}</td><td>{w.selected_value ?? "—"}</td>
-              <td>{w.test?.total_bets ?? "—"}</td><td>{w.test ? pct(w.test.yield_pct) : "Sem amostra"}</td>
-            </tr>)}</tbody>
-          </table></div>
-          {walk.out_of_sample && <p className="note">
-            Fora da amostra · {walk.out_of_sample.total_bets} operações · Yield{" "}
-            {walk.out_of_sample.yield_pct == null ? "—" : pct(walk.out_of_sample.yield_pct)}
-            {" "}· {walk.out_of_sample.skipped_windows} janelas sem seleção
-          </p>}
-          {walk.mode === "selection" && walk.windows.map((w) => w.selection_diagnostic && (
-            <div className="note" key={w.test_start}>
-              <p>Treino até {w.train_end} · Diagnóstico de {w.selection_diagnostic.variants} variantes</p>
-              <p>Fração de cauda {pct(100 * w.selection_diagnostic.tail_fraction)} ·
-                {w.selection_diagnostic.days} dias · Blocos de {w.selection_diagnostic.block_days} dias</p>
-              <p>{w.selection_diagnostic.warning}</p>
-            </div>
-          ))}
-        </>}
-      </Panel>
-      <PageHeader
-        title="Otimização"
-        text="Varie um parâmetro e compare treino e teste temporal."
-      />
-      <Panel title={config.name}>
-        <div className="toolbar">
-          <select
-            aria-label="Parâmetro"
-            value={field}
-            onChange={(e) => setField(e.target.value)}
-          >
-            {Object.entries({
-              min_minute: "Minuto inicial",
-              max_minute: "Minuto final",
-              min_odd: "Odd mínima",
-              max_odd: "Odd máxima",
-              ttl_min: "TTL",
-              spread_pct: "Spread",
-              stake: "Stake",
-            }).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
-          <input
-            aria-label="Valores testados"
-            value={values}
-            onChange={(e) => setValues(e.target.value)}
-          />
-          <button className="primary" onClick={run} disabled={!validValues}>
-            Executar varredura
-          </button>
-        </div>
-        <p className="note">
-          Informe de 2 a 30 valores distintos separados por vírgula. A estratégia
-          configurada no editor é a base.
-        </p>
-      </Panel>
-      {result && (
-        <Panel title={`Divisão temporal · ${result.split_date}`}>
-          <p className="warning">{result.warning}</p>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Valor</th>
-                  <th>Treino op.</th>
-                  <th>Treino P/L</th>
-                  <th>Treino Yield</th>
-                  <th>Teste op.</th>
-                  <th>Teste P/L</th>
-                  <th>Teste Yield</th>
-                </tr>
-              </thead>
-              <tbody>
-                {result.results.map((row, i) => (
-                  <tr key={i}>
-                    <td>{row.value}</td>
-                    {row.error ? (
-                      <td colSpan="6">{row.error}</td>
-                    ) : (
-                      <>
-                        <td>{row.train.total_bets}</td>
-                        <td className={tone(row.train.total_profit_usdc)}>
-                          {num(row.train.total_profit_usdc)}
-                        </td>
-                        <td>{pct(row.train.yield_pct)}</td>
-                        <td>{row.test.total_bets}</td>
-                        <td className={tone(row.test.total_profit_usdc)}>
-                          {num(row.test.total_profit_usdc)}
-                        </td>
-                        <td>{pct(row.test.yield_pct)}</td>
-                      </>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Panel>
-      )}
-    </>
-  );
-}
-function Auditor({ r, execute }) {
-  const [audit, setAudit] = useState(null);
-  useEffect(() => setAudit(null), [r?.id]);
-  return (
-    <>
-      <PageHeader
-        title="Auditoria"
-        text="Reúna as evidências, premissas e sensibilidade da estratégia."
-      />
-      <ExpectationPanel execute={execute} api={api} />
-      {!r ? (
-        <Empty
-          title="Nenhum backtest selecionado"
-          text="Execute ou abra um resultado para gerar a auditoria."
-        />
-      ) : (
-        <Panel
-          title={r.config?.name}
-          right={
-            <button
-              className="primary"
-              onClick={async () => {
-                const a = await execute(() =>
-                  api(`/backtests/${r.id}/audit-payload`, {}),
-                );
-                if (a) setAudit(a);
-              }}
-            >
-              Gerar auditoria
-            </button>
-          }
-        >
-          {audit ? (
-            <>
-              <div className="toolbar">
-                <button
-                  className="secondary"
-                  onClick={() => download("auditoria.json", audit)}
-                >
-                  Exportar JSON
-                </button>
-                <button
-                  className="secondary"
-                  onClick={() =>
-                    navigator.clipboard.writeText(
-                      JSON.stringify(audit, null, 2),
-                    )
-                  }
-                >
-                  Copiar para IA
-                </button>
-              </div>
-              {audit.stability && (
-                <div>
-                  <h3>Estabilidade temporal</h3>
-                  <p className="note">
-                    Janela recente de {audit.stability.window} operações.
-                    Amostra mínima de referência {audit.stability.minimum}.
-                  </p>
-                  <div className="table-wrap">
-                    <table>
-                      <thead><tr><th>Período</th><th>Operações</th><th>Resultado</th><th>Yield</th><th>Drawdown</th></tr></thead>
-                      <tbody>
-                        {[
-                          ...audit.stability.blocks.map((block, i) => ({ ...block, label: `Bloco ${i + 1}` })),
-                          { ...audit.stability.recent, label: "Recente" },
-                        ].map((block) => (
-                          <tr key={block.label}>
-                            <td>{block.label}</td><td>{block.count}</td>
-                            <td>{num(block.profit)}</td>
-                            <td>{block.yield_pct == null ? "—" : pct(block.yield_pct)}</td>
-                            <td>{num(block.max_drawdown)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  {audit.stability.alerts.map((alert) => <p className="note" key={alert}>{alert}</p>)}
-                </div>
-              )}
-              <details><summary>Dados da auditoria</summary><pre>{JSON.stringify(audit, null, 2)}</pre></details>
-            </>
-          ) : (
-            <p className="note">
-              Compara Maker base, Maker adverso e Taker usando as mesmas regras
-              do experimento.
-            </p>
-          )}
-        </Panel>
-      )}
-    </>
-  );
-}
-function Portfolio({ runs, execute, onOpen }) {
-  const [ids, setIds] = useState([]),
-    [result, setResult] = useState(null),
-    [sharedBank, setSharedBank] = useState("");
-  const validBank = sharedBank === "" || (Number.isFinite(Number(sharedBank)) && Number(sharedBank) > 0);
-  return (
-    <>
-      <PageHeader
-        title="Portfólio & comparação"
-        text="Compare backtests registrados e a curva combinada."
-      />
-      <Panel
-        title="Selecionar backtests"
-        right={
-          <button
-            className="primary"
-            disabled={!ids.length || !validBank}
-            onClick={async () => {
-              const r = await execute(() => api("/portfolio", {
-                ids, shared_bank: sharedBank === "" ? null : Number(sharedBank),
-              }));
-              if (r) setResult(r);
-            }}
-          >
-            Comparar selecionados
-          </button>
-        }
-      >
-        <label className="note">Banca compartilhada opcional (USDC){" "}
-          <input type="number" min="0.01" step="any" value={sharedBank}
-            onChange={(e) => { setSharedBank(e.target.value); setResult(null); }} />
-        </label>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th></th>
-                <th>Estratégia</th>
-                <th>Operações</th>
-                <th>P/L</th>
-                <th>Yield</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {runs.map((r) => (
-                <tr key={r.id}>
-                  <td>
-                    <input
-                      type="checkbox"
-                      aria-label={`Selecionar ${r.name}`}
-                      checked={ids.includes(r.id)}
-                      onChange={(e) => {
-                        setResult(null);
-                        setIds((v) =>
-                          e.target.checked
-                            ? [...v, r.id]
-                            : v.filter((id) => id !== r.id),
-                        );
-                      }}
-                    />
-                  </td>
-                  <td>{r.name}</td>
-                  <td>{r.summary.total_bets}</td>
-                  <td className={tone(r.summary.total_profit_usdc)}>
-                    {num(r.summary.total_profit_usdc)}
-                  </td>
-                  <td>{pct(r.summary.yield_pct)}</td>
-                  <td>
-                    <button className="small-btn" onClick={() => onOpen(r.id)}>
-                      Abrir ↗
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {!runs.length && (
-            <div className="no-data">Nenhum backtest registrado.</div>
-          )}
-        </div>
-      </Panel>
-      {result && (
-        <>
-          <PortfolioRisk risk={result.risk} strategies={result.strategies || []} />
-          {result.shared_bank && <Panel title="Cenário de caixa compartilhado">
-            <p className="note">{result.shared_bank.warning}</p>
-            <p>Caixa inicial · {num(result.shared_bank.initial_bank)} USDC</p>
-            <p>Caixa final · {num(result.shared_bank.final_cash)} USDC</p>
-            <p>Operações aceitas · {result.shared_bank.accepted} · Recusadas por caixa · {result.shared_bank.rejected_cash}</p>
-            <p>Capital máximo comprometido · {num(result.shared_bank.max_locked)} USDC</p>
-            <p>P/L · {num(result.shared_bank.profit)} USDC · Drawdown · {num(result.shared_bank.max_drawdown)} USDC</p>
-          </Panel>}
-          <Panel title="Resultado combinado · bancas independentes">
-            {result.summary && <Metrics r={result} />}
-            <Curve points={result.equity} />
-            {result.limitations?.map((t) => (
-              <p className="note" key={t}>
-                {t}
-              </p>
-            ))}
-          </Panel>
-          <Panel title="Desempenho individual">
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Estratégia</th>
-                    <th>Op.</th>
-                    <th>Greens</th>
-                    <th>Reds</th>
-                    <th>P/L</th>
-                    <th>Yield</th>
-                    <th>Drawdown</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(result.strategies || []).map((s, i) => (
-                    <tr key={i}>
-                      <td>{s.name}</td>
-                      <td>{s.total_bets}</td>
-                      <td>{s.greens}</td>
-                      <td>{s.reds}</td>
-                      <td className={tone(s.total_profit_usdc)}>
-                        {num(s.total_profit_usdc)}
-                      </td>
-                      <td>{pct(s.yield_pct)}</td>
-                      <td>{num(s.max_drawdown_usdc)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Panel>
-          <Panel
-            title={`Correlação diária · ${result.correlation_days ?? 0} dias`}
-          >
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Estratégia</th>
-                    {(result.strategies || []).map((s, i) => (
-                      <th key={i}>{s.name}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {(result.correlation || []).map((row, i) => (
-                    <tr key={i}>
-                      <td>{result.strategies?.[i]?.name}</td>
-                      {row.map((v, j) => (
-                        <td key={j} className={tone(v)}>
-                          {num(v)}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="note">
-              Correlação calculada sobre P/L diário observado de cada simulação,
-              incluindo dias sem operações.
-            </p>
-          </Panel>
-        </>
-      )}
-    </>
-  );
-}
-
-function History({ execute }) {
-  const [records, setRecords] = useState([]),
-    [file, setFile] = useState(null),
-    [currency, setCurrency] = useState("UNKNOWN"),
-    [source, setSource] = useState("layback"),
-    [version, setVersion] = useState(""),
-    [selected, setSelected] = useState(null);
-  useEffect(() => {
-    execute(() => api("/realized")).then((r) => {
-      if (r) setRecords(r);
-    });
-  }, []);
-  async function upload() {
-    if (!file) return;
-    const data = await execute(async () => {
-      const response = await fetch(
-        `/api/realized/import?${new URLSearchParams({ currency, source, ...(version ? { version } : {}) })}`,
-        { method: "POST", body: file },
-      );
-      const value = await response.json();
-      if (!response.ok) throw Error(value.detail || "Erro ao importar.");
-      return value;
-    });
-    if (data) {
-      setSelected(data);
-      setRecords((r) => [...r, data]);
-      setFile(null);
-    }
-  }
-  return (
-    <>
-      <PageHeader
-        title="Histórico importado"
-        text="Analise relatórios de operações Layback e compare seus indicadores históricos."
-      />
-      <Panel title="Importar relatório">
-        <div className="toolbar">
-          <input
-            aria-label="Arquivo de operações"
-            type="file"
-            accept=".csv,.xlsx"
-            onChange={(e) => setFile(e.target.files?.[0] || null)}
-          />
-          <select
-            aria-label="Moeda do relatório"
-            value={currency}
-            onChange={(e) => setCurrency(e.target.value)}
-          >
-            {["UNKNOWN", "BRL", "USD", "USDC"].map((v) => (
-              <option key={v} value={v}>
-                {v === "UNKNOWN" ? "Não confirmada" : v}
-              </option>
-            ))}
-          </select>
-          <select aria-label="Origem do relatório" value={source} onChange={(e) => setSource(e.target.value)}>
-            <option value="layback">Layback</option>
-            <option value="tradeball">TradeBall</option>
-            <option value="oddjusta">OddJusta</option>
-          </select>
-          <input aria-label="Versão informada" placeholder="Versão opcional" value={version} onChange={(e) => setVersion(e.target.value)} />
-          <button className="primary" disabled={!file} onClick={upload}>
-            Importar
-          </button>
-        </div>
-        <p className="note">
-          CSV ou Excel (aba Operações), colunas netPl e stake. A natureza real
-          ou simulada e a moeda do relatório devem ser verificadas.
-        </p>
-      </Panel>
-      <OperationRegistry execute={execute} api={api} />
-      <Panel title="Relatórios importados">
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Importação UTC</th>
-                <th>Moeda</th>
-                <th>Operações</th>
-                <th>P/L líquido</th>
-                <th>Yield</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {records.map((r) => (
-                <tr key={r.id}>
-                  <td>{time(r.created_at)}</td>
-                  <td>{r.currency}</td>
-                  <td>{r.summary.operations}</td>
-                  <td className={tone(r.summary.profit)}>
-                    {num(r.summary.profit)}
-                  </td>
-                  <td>{pct(r.summary.yield_pct)}</td>
-                  <td>
-                    <button
-                      className="small-btn"
-                      onClick={() => setSelected(r)}
-                    >
-                      Abrir
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {!records.length && (
-            <div className="no-data">Nenhum relatório importado.</div>
-          )}
-        </div>
-      </Panel>
-      {selected && (
-        <Panel title={`Relatório selecionado · ${selected.currency}`}>
-          <div className="metrics">
-            {[
-              ["Operações", selected.summary.operations],
-              ["P/L líquido", num(selected.summary.profit)],
-              ["Yield", pct(selected.summary.yield_pct)],
-              ["Comissão", num(selected.summary.commission)],
-            ].map(([l, v]) => (
-              <div className="metric" key={l}>
-                <span>{l}</span>
-                <strong>{v}</strong>
-              </div>
-            ))}
-          </div>
-          <p className="note">
-            Linhas inválidas: {selected.invalid_rows} · Diferenças de
-            reconciliação: {selected.reconciliation_differences} · Sem
-            bruto/taxa: {selected.missing_gross_or_fee}
-          </p>
-          <p className="note">
-            {selected.source} · {selected.date_range?.join(" a ")}
-          </p>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Bot</th>
-                  <th>Op.</th>
-                  <th>Greens</th>
-                  <th>Reds</th>
-                  <th>Stake</th>
-                  <th>P/L</th>
-                  <th>Yield</th>
-                </tr>
-              </thead>
-              <tbody>
-                {selected.bots.map((b, i) => (
-                  <tr key={i}>
-                    <td>{b.name}</td>
-                    <td>{b.operations}</td>
-                    <td>{b.greens}</td>
-                    <td>{b.reds}</td>
-                    <td>{num(b.stake)}</td>
-                    <td className={tone(b.profit)}>{num(b.profit)}</td>
-                    <td>{pct(b.yield_pct)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Panel>
-      )}
-    </>
-  );
-}
-
-function FootballCoverage({ catalog }) {
-  const leagues = catalog?.football_results || [];
-  if (!leagues.length) return null;
-  return (
-    <Panel
-      title="Base complementar de futebol"
-      right={<span className="tag">SEM VÍNCULO DE MERCADO</span>}
-    >
-      <div className="catalog-cards">
-        <div>
-          <span>Resultados históricos</span>
-          <strong>
-            {num(
-              leagues.reduce((t, l) => t + l.matches, 0),
-              0,
-            )}
-          </strong>
-        </div>
-        <div>
-          <span>Competições</span>
-          <strong>{leagues.length}</strong>
-        </div>
-        <div>
-          <span>Jogos testáveis</span>
-          <strong>{catalog.games}</strong>
-        </div>
-      </div>
-      <p className="note">
-        Os resultados e odds pré-jogo complementares ainda precisam de
-        cruzamento com mercados Polymarket para execução do backtest.
-      </p>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Competição</th>
-              <th>Partidas</th>
-              <th>Sem placar HT</th>
-            </tr>
-          </thead>
-          <tbody>
-            {leagues.map((l) => (
-              <tr key={l.league}>
-                <td>{l.league}</td>
-                <td>{num(l.matches, 0)}</td>
-                <td>{num(l.missing_ht, 0)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Panel>
-  );
+function ReportList({ runs, open, create }) {
+  const [query, setQuery] = useState("");
+  const filtered = runs.filter(r => r.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+  return <div className="report-list">
+    <div className="simple-heading"><div><h1>Relatórios</h1>
+      <p>Abra um backtest anterior para consultar seus resultados.</p></div>
+      <button className="primary" onClick={create}>Novo backtest</button></div>
+    {!!runs.length && <input aria-label="Buscar relatório" placeholder="Buscar pelo nome…"
+      value={query} onChange={e => setQuery(e.target.value)} />}
+    {!filtered.length ? <Empty title={runs.length ? "Nenhum resultado encontrado" : "Nenhum relatório ainda"}
+      text={runs.length ? "Tente outro nome." : "Execute um backtest para criar seu primeiro relatório."} /> :
+      <div className="table-wrap"><table><thead><tr><th>Nome</th><th>Data</th><th>Resultado</th><th></th></tr></thead>
+        <tbody>{filtered.map(r => <tr key={r.id}><td>{r.name}</td><td>{time(r.created_at)}</td>
+          <td className={tone(r.summary.total_profit_usdc)}>{money(r.summary.total_profit_usdc)}</td>
+          <td><button className="small-btn" onClick={() => open(r.id)}>Abrir</button></td></tr>)}</tbody>
+      </table></div>}
+  </div>;
 }
 
 function App() {
   const [page, setPage] = useState("backtest"),
     [config, setConfig] = useState({ ...DEFAULT }),
     [catalog, setCatalog] = useState(null),
-    [strategies, setStrategies] = useState([]),
     [runs, setRuns] = useState([]),
     [report, setReport] = useState(null),
     [busy, setBusy] = useState(false),
@@ -2463,14 +1267,12 @@ function App() {
   async function refresh() {
     const values = await Promise.allSettled([
       api("/catalog"),
-      api("/strategies"),
       api("/backtests"),
     ]);
     if (values[0].status === "fulfilled") setCatalog(values[0].value);
     else setError(values[0].reason.message);
-    if (values[1].status === "fulfilled") setStrategies(values[1].value);
-    if (values[2].status === "fulfilled") setRuns(values[2].value);
-    return values[2].status === "fulfilled" ? values[2].value : [];
+    if (values[1].status === "fulfilled") setRuns(values[1].value);
+    return values[1].status === "fulfilled" ? values[1].value : [];
   }
   useEffect(() => {
     refresh();
@@ -2494,14 +1296,8 @@ function App() {
     const result = await execute(() => api("/backtests", config));
     if (result) {
       setReport(result);
-      setNotice("Backtest registrado.");
-      await refresh();
-    }
-  }
-  async function save() {
-    const result = await execute(() => api("/strategies", config));
-    if (result) {
-      setNotice("Estratégia salva como nova versão.");
+      setNotice("Backtest concluído.");
+      setPage("reports");
       await refresh();
     }
   }
@@ -2518,14 +1314,8 @@ function App() {
     setPage("replay");
   }
   const nav = [
-    ["backtest", "▦", "Construtor"],
+    ["backtest", "▦", "Novo backtest"],
     ["reports", "▥", "Relatórios"],
-    ["strategies", "▤", "Estratégias"],
-    ["replay", "▷", "Replay"],
-    ["optimize", "⌁", "Otimização"],
-    ["portfolio", "▣", "Portfólio"],
-    ["audit", "◎", "Auditoria"],
-    ["history", "▧", "Histórico importado"],
   ];
   return (
     <div className="app">
@@ -2537,13 +1327,15 @@ function App() {
             <small>BACKTEST STUDIO</small>
           </div>
         </div>
-        <div className="nav-label">PESQUISA</div>
+        <div className="nav-label">BACKTEST</div>
         <nav>
           {nav.map(([id, icon, label]) => (
             <button
               className={page === id ? "active" : ""}
               onClick={() => {
                 setPage(id);
+                if (id === "reports") setReport(null);
+                setError("");
                 setNotice("");
               }}
               key={id}
@@ -2601,113 +1393,16 @@ function App() {
           </div>
         )}
         {page === "backtest" && (
-          <div className="workspace">
-            <StrategyForm
-              config={config}
-              setConfig={setConfig}
-              catalog={catalog}
-              run={run}
-              save={save}
-              busy={busy}
-            />
-            <div className="results-space">
-              {report ? (
-                <Report r={report} onReplay={replay} execute={execute} />
-              ) : (
-                <>
-                  <PageHeader
-                    title="Laboratório de estratégias"
-                    text="Configure as regras, execute o backtest e explore os resultados."
-                  />
-                  <Panel title="Base histórica disponível">
-                    <div className="catalog-cards">
-                      <div>
-                        <span>Partidas testáveis</span>
-                        <strong>{catalog?.games ?? "—"}</strong>
-                      </div>
-                      <div>
-                        <span>Contratos</span>
-                        <strong>{catalog?.contracts ?? "—"}</strong>
-                      </div>
-                      <div>
-                        <span>Candles</span>
-                        <strong>{num(catalog?.candles, 0)}</strong>
-                      </div>
-                    </div>
-                    <div className="source-info">
-                      <b>{catalog?.source || "Polymarket"}</b>
-                      <p>
-                        {catalog?.period?.join(" a ") ||
-                          "Período ainda não carregado"}
-                      </p>
-                      <p className="note">
-                        Preços históricos de negociações por minuto. As
-                        execuções são cenários simulados.
-                      </p>
-                    </div>
-                  </Panel>
-                  <FootballCoverage catalog={catalog} />
-                  <SourceRegistryPanel api={api} />
-                  <Empty
-                    title="Nenhum backtest executado"
-                    text="Defina os filtros de entrada e a gestão de banca no painel ao lado."
-                  />
-                  {runs.length > 0 && (
-                    <Panel title="Backtests recentes">
-                      <div className="table-wrap">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>Estratégia</th>
-                              <th>P/L</th>
-                              <th></th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {runs.slice(0, 5).map((r) => (
-                              <tr key={r.id}>
-                                <td>{r.name}</td>
-                                <td
-                                  className={tone(r.summary.total_profit_usdc)}
-                                >
-                                  {money(r.summary.total_profit_usdc)}
-                                </td>
-                                <td>
-                                  <button
-                                    className="small-btn"
-                                    onClick={() => open(r.id)}
-                                  >
-                                    Abrir ↗
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </Panel>
-                  )}
-                </>
-              )}
-            </div>
+          <div className="simple-workspace">
+            <BacktestForm config={config} setConfig={setConfig} catalog={catalog}
+              markets={marketOptions(catalog)} run={run} busy={busy}
+              reset={() => { setConfig({ ...DEFAULT }); setError(""); setNotice(""); }} />
           </div>
         )}
         {page === "reports" && (
           <div className="page">
-            <div className="toolbar">
-              <select
-                value={report?.id || ""}
-                onChange={(e) => open(e.target.value)}
-                aria-label="Backtest selecionado"
-              >
-                <option value="">Selecione um backtest</option>
-                {runs.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name} · {time(r.created_at)}
-                  </option>
-                ))}
-              </select>
-              {report && (
+            {report && <div className="toolbar">
+                <button className="secondary" onClick={() => { setReport(null); setNotice(""); }}>Todos os relatórios</button>
                 <button
                   className="secondary"
                   onClick={() => {
@@ -2715,10 +1410,9 @@ function App() {
                     setPage("backtest");
                   }}
                 >
-                  Editar e testar variante
+                  Editar configuração
                 </button>
-              )}
-            </div>
+            </div>}
             {report ? (
               <Report
                 key={report.id}
@@ -2727,112 +1421,13 @@ function App() {
                 execute={execute}
               />
             ) : (
-              <Empty
-                title="Nenhum relatório selecionado"
-                text="Escolha um backtest registrado ou execute uma estratégia."
-                action={
-                  <button
-                    className="primary"
-                    onClick={() => setPage("backtest")}
-                  >
-                    Abrir construtor
-                  </button>
-                }
-              />
+              <ReportList runs={runs} open={open} create={() => setPage("backtest")} />
             )}
-          </div>
-        )}
-        {page === "strategies" && (
-          <div className="page">
-            <PageHeader
-              title="Estratégias"
-              text="Configurações salvas e variantes versionadas por registro."
-              action={
-                <button
-                  className="primary"
-                  onClick={() => {
-                    setConfig({ ...DEFAULT });
-                    setPage("backtest");
-                  }}
-                >
-                  + Nova estratégia
-                </button>
-              }
-            />
-            <Panel
-              title="Biblioteca"
-              right={
-                <label className="secondary file-import">
-                  Importar JSON
-                  <input
-                    type="file"
-                    accept=".json,application/json"
-                    onChange={async (e) => {
-                      try {
-                        const file = e.target.files?.[0];
-                        if (file) {
-                          const value = JSON.parse(await file.text());
-                          setConfig({ ...DEFAULT, ...(value.config || value) });
-                          setPage("backtest");
-                        }
-                      } catch (err) {
-                        setError(err.message);
-                      }
-                    }}
-                  />
-                </label>
-              }
-            >
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Nome</th>
-                      <th>Mercado</th>
-                      <th>Lado</th>
-                      <th>Criada UTC</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {strategies.map((s) => (
-                      <tr key={s.id}>
-                        <td>{s.config.name}</td>
-                        <td>{MARKETS[s.config.market]}</td>
-                        <td>{s.config.side}</td>
-                        <td>{time(s.created_at)}</td>
-                        <td className="inline">
-                          <button
-                            className="small-btn"
-                            onClick={() => {
-                              setConfig({ ...DEFAULT, ...s.config });
-                              setPage("backtest");
-                            }}
-                          >
-                            Editar ↗
-                          </button>
-                          <button
-                            className="small-btn"
-                            onClick={() =>
-                              download(`${s.config.name}.json`, s.config)
-                            }
-                          >
-                            Exportar
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!strategies.length && (
-                  <div className="no-data">Nenhuma estratégia salva.</div>
-                )}
-              </div>
-            </Panel>
           </div>
         )}
         {page === "replay" && (
           <div className="page">
+            <button className="secondary" onClick={() => setPage("reports")}>Voltar ao relatório</button>
             <Replay
               game={game}
               market={replayMarket}
@@ -2840,26 +1435,6 @@ function App() {
               setMarket={setReplayMarket}
               execute={execute}
             />
-          </div>
-        )}
-        {page === "optimize" && (
-          <div className="page">
-            <Optimize config={config} execute={execute} />
-          </div>
-        )}
-        {page === "portfolio" && (
-          <div className="page">
-            <Portfolio runs={runs} execute={execute} onOpen={open} />
-          </div>
-        )}
-        {page === "audit" && (
-          <div className="page">
-            <Auditor r={report} execute={execute} />
-          </div>
-        )}
-        {page === "history" && (
-          <div className="page">
-            <History execute={execute} />
           </div>
         )}
       </main>

@@ -1,10 +1,25 @@
+from dataclasses import replace
 from io import BytesIO
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 from backend.app import main
 from backend.tests.test_simulator import fixture
+
+
+def test_catalog_exposes_only_identifier_statistics_by_provider(tmp_path, monkeypatch):
+    archive = replace(fixture(), statistics=(
+        SimpleNamespace(provider='fonte', field='shots'),
+        SimpleNamespace(provider='fonte', field='shots'),
+        SimpleNamespace(provider='fonte', field='invalid field'),
+    ))
+    monkeypatch.setattr(main, 'DATA', tmp_path)
+    monkeypatch.setattr(main, '_archive', lambda: archive)
+    response = TestClient(main.app, base_url='http://127.0.0.1:8000').get('/api/catalog')
+    assert response.status_code == 200
+    assert response.json()['statistics_fields'] == {'fonte': ['shots']}
 
 
 def test_run_reports_exports_and_import(tmp_path, monkeypatch):

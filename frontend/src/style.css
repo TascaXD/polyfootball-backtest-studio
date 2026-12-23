@@ -1091,3 +1091,73 @@ textarea:focus-visible {
 .file-import:focus-within {
   outline: 2px solid var(--accent);
 }
+
+.simple-workspace {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 28px 24px 48px;
+}
+.simple-form { display: grid; gap: 16px; }
+.simple-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 4px;
+}
+.simple-heading h1 { font-size: 28px; margin-bottom: 5px; }
+.simple-heading p, .help-text { color: var(--muted); }
+.help-text { font-size: 12px; margin-top: 9px; }
+.form-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 20px;
+}
+.form-card h2 { font-size: 17px; margin-bottom: 17px; }
+.simple-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.input-field { display: grid; gap: 6px; min-width: 0; align-content: start; }
+.input-field > span, .pick-list > strong { color: var(--muted); font-size: 13px; font-weight: 600; }
+.input-field.wide { grid-column: 1 / -1; }
+.simple-details { margin-top: 14px; }
+.simple-details > summary { padding: 8px 0; font-size: 14px; }
+.simple-details[open] > summary { margin-bottom: 8px; }
+.form-card.simple-details { margin-top: 0; }
+.filter-row {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  margin: 12px 0;
+  flex-wrap: wrap;
+}
+.filter-row .input-field { flex: 1 1 120px; }
+.filter-group, .formula-row {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px;
+  margin: 10px 0;
+}
+.formula-row { display: flex; gap: 10px; align-items: end; }
+.formula-row .input-field { flex: 1; }
+.simple-details > .simple-grid, .simple-details > .input-field { margin-bottom: 12px; }
+.pick-list { display: grid; gap: 6px; min-width: 0; }
+.pick-options {
+  max-height: 150px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 6px;
+}
+.pick-options label { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.simple-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.simple-actions .primary { padding: 12px 20px; }
+@media (max-width: 550px) {
+  .simple-workspace { padding: 16px 12px 32px; }
+  .form-card { padding: 14px; }
+  .simple-grid { grid-template-columns: 1fr; }
+  .simple-actions { align-items: stretch; flex-direction: column; }
+}
