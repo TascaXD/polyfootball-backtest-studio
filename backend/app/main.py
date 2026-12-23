@@ -19,12 +19,13 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from backend.app.coverage import strategy_coverage
 from backend.app.dataset import load_archive
 from backend.app.expectation import evaluate_expectations
+from backend.app.form_capabilities import get_form_capabilities
 from backend.app.presets import presets
 from backend.app.realized import import_history
 from backend.app.realized_history import load_operations, save_operations
 from backend.app.reports import audit_payload, breakdown, cross, portfolio, preview, report
 from backend.app.robot_capabilities import check_strategy, load_profiles
-from backend.app.simulator import Strategy, _eligible_games, simulate
+from backend.app.simulator import ARCHIVE_LEAGUE, Strategy, _eligible_games, simulate
 from backend.app.source_registry import SOURCES, fixture_detail, list_fixtures, registry_summary
 from backend.app.walk_forward import (
     SWEEP_FIELDS,
@@ -136,6 +137,11 @@ def health():
     return {'status': 'ok', 'mode': 'offline_research', 'app_id': 'polyfootball-studio'}
 
 
+@app.get('/api/form-capabilities')
+def form_capabilities():
+    return get_form_capabilities()
+
+
 class ExpectationRequest(BaseModel):
     operations: list[dict] = Field(max_length=10000)
 
@@ -169,6 +175,7 @@ def catalog():
             'games': len(a.games), 'contracts': len(a.contracts),
             'candles': sum(len(b) for b in a.candles.values()), 'markets': sorted({c.market for c in a.contracts}),
             'teams': sorted({name for game in a.games.values() for name in game.title.split(' vs. ')}),
+            'leagues': [ARCHIVE_LEAGUE],
             'period': [min(g.start for g in a.games.values()).date().isoformat(),
                        max(g.start for g in a.games.values()).date().isoformat()],
             'available_stats': ['minute', 'score_h', 'score_a', 'score_total', 'odd_decimal', 'liquidity'],
@@ -208,13 +215,22 @@ def run(config: Strategy):
         raise HTTPException(422, str(exc)) from exc
 
 
+def _equity_preview(points, limit=48):
+    """Amostra a curva real, preservando o primeiro e o último ponto."""
+    if len(points) <= limit:
+        return [p['cumulative_profit'] for p in points]
+    return [points[round(i * (len(points) - 1) / (limit - 1))]['cumulative_profit']
+            for i in range(limit)]
+
+
 @app.get('/api/backtests')
 def list_runs():
     records = []
     for path in RUNS.glob('*.json'):
         item = json.loads(path.read_text(encoding='utf-8'))
+        result = report(item)
         records.append({'id': item['id'], 'name': item['config']['name'], 'created_at': item['created_at'],
-                        'summary': report(item)['summary']})
+                        'summary': result['summary'], 'equity_preview': _equity_preview(result['equity'])})
     return sorted(records, key=lambda item: item['created_at'], reverse=True)
 
 

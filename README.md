@@ -21,10 +21,11 @@ Os arquivos históricos ficam em `data/`, excluídos do Git. Consulte [viabilida
 
 ## Recursos disponíveis
 
-A interface principal tem duas áreas, **Novo backtest** e **Relatórios**. Configure mercado,
-entrada, gestão, saída e período. Condições, times, competições e premissas técnicas ficam
-em seções recolhidas. Após executar, o relatório abre automaticamente. É possível editar
-a configuração de um relatório e testar outra versão.
+A interface principal tem duas áreas, **Novo backtest** e **Relatórios**. O formulário
+organiza entrada, gestão, placar, estatísticas, histórico, times e ligas, saída e configurações
+em abas com resumo lateral. A disponibilidade de cada campo está descrita na aba correspondente.
+Após executar, o relatório abre automaticamente. É possível editar a configuração e testar
+outra versão. A lista de relatórios mostra cartões com métricas e a curva acumulada.
 
 O formulário segue a organização do [manual do Layback Bot para Polymarket](https://bot-polymarket.layback.trade/guia).
 A equivalência é parcial. Não há histórico de odds de exchange Layback ligado ao simulador.
@@ -38,7 +39,9 @@ O catálogo local de fontes e a verificação declarativa de opções dos robôs
 
 - Construtor com mercados 1X2, totais de gols HT/FT/2H, condições, indicadores aritméticos, grupos AND/OR, placares, times, períodos, banca, taxas, risco e regras de saída.
 - Cenários de execução com preços históricos observados por minuto, limites, TTL, atraso, Maker/Taker e sensibilidade adversa. A posição LAY é representada pela compra do token oposto, usando responsabilidade em USDC.
-- Relatórios de curva acumulada, drawdown, períodos, faixas, combinações, prévia retrospectiva e operações individuais. Exportações Excel, CSV e JSON.
+- Relatórios de curva acumulada por operação, dia, semana ou mês, em USDC ou stakes.
+  Incluem drawdown, períodos, faixas, combinações, prévia retrospectiva e operações individuais.
+  Exportações Excel, CSV e JSON.
 - Replay acessível pelas operações do relatório. A API também mantém recursos de varredura, portfólio e auditoria.
 - Importação de relatórios CSV/XLSX históricos com reconciliação de P/L, comissão e responsabilidade. Moeda e caráter real/simulado ficam explícitos.
 - Módulos opcionais de ingestão pública, Poisson matemático e coleta WebSocket limitada. A coleta só roda quando invocada explicitamente pelo CLI.
@@ -49,7 +52,7 @@ O catálogo local de fontes e a verificação declarativa de opções dos robôs
 .venv\Scripts\python.exe -m pytest -q
 .venv\Scripts\python.exe -m ruff check .
 cd frontend
-node --test tests\backtest-form.test.mjs
+node --test tests\backtest-form.test.mjs tests\report-cards.test.mjs tests\performance.test.mjs
 npm run build
 ```
 

@@ -15,6 +15,7 @@ from backend.app.statsbomb_adapter import PROVIDER as STATSBOMB_RECONSTRUCTED
 from backend.app.temporal_stats import as_of
 
 MINUTE = timedelta(minutes=1)
+ARCHIVE_LEAGUE = 'Copa do Mundo 2026'
 
 
 class Rule(BaseModel):
@@ -156,7 +157,7 @@ def _reference(bars: list[Candle], ends: list, ts, age: int):
 
 def _eligible_games(archive: Archive, config: Strategy):
     games = []
-    league = 'Copa do Mundo 2026'
+    league = ARCHIVE_LEAGUE
     if (config.include_leagues and league not in config.include_leagues) or league in config.exclude_leagues:
         return games
     for game in sorted(archive.games.values(), key=lambda g: (g.start, g.game_id)):
@@ -376,7 +377,7 @@ def simulate(archive: Archive, config: Strategy) -> dict:
         observed_stats = (as_of(archive.statistics, game.game_id, config.statistics_provider,
                                 ts, config.max_state_age_min)
                           if config.statistics_provider else {})
-        op = {'game_id': game.game_id, 'game': game.title, 'league': 'Copa do Mundo 2026',
+        op = {'game_id': game.game_id, 'game': game.title, 'league': ARCHIVE_LEAGUE,
               'market_id': contract.market_id, 'condition_id': contract.condition_id,
               'market': contract.market, 'selection': contract.label_first if index == 0 else contract.label_second,
               'minute': entry_state.minute, 'signal_minute': state.minute,

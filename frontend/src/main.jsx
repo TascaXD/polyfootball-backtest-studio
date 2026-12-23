@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import BacktestForm from "./BacktestForm";
+import ReportCards from "./ReportCards";
+import { groupedEquity } from "./performance";
 
 const DEFAULT = {
   name: "Over 0.5 HT · controle",
@@ -575,6 +577,24 @@ function Operations({ rows, onReplay }) {
   );
 }
 
+function PerformancePanel({ points }) {
+  const [period, setPeriod] = useState("operations");
+  const [unit, setUnit] = useState("usdc");
+  const grouped = useMemo(() => groupedEquity(points, period), [points, period]);
+  return <Panel title="Lucro acumulado">
+    <div className="performance-controls">
+      <select aria-label="Agrupar curva por" value={period} onChange={e => setPeriod(e.target.value)}>
+        <option value="operations">Por operação</option><option value="daily">Diário</option>
+        <option value="weekly">Semanal</option><option value="monthly">Mensal</option>
+      </select>
+      <select aria-label="Unidade da curva" value={unit} onChange={e => setUnit(e.target.value)}>
+        <option value="usdc">USDC</option><option value="stakes">Em stakes</option>
+      </select>
+    </div>
+    <Curve points={grouped} valueKey={unit === "stakes" ? "cumulative_profit_stakes" : "cumulative_profit"} />
+  </Panel>;
+}
+
 function Report({ r, onReplay, execute }) {
   const [tab, setTab] = useState("overview"),
     [dimension, setDimension] = useState("odd"),
@@ -722,12 +742,7 @@ function Report({ r, onReplay, execute }) {
       {tab === "overview" && (
         <>
           <div className="graphs">
-            <Panel
-              title="Lucro acumulado"
-              right={<span className="tag">USDC</span>}
-            >
-              <Curve points={shown.equity} />
-            </Panel>
+            <PerformancePanel points={shown.equity} />
             <Panel title="Drawdown" right={<span className="tag">USDC</span>}>
               <Curve
                 points={shown.equity}
@@ -1221,29 +1236,11 @@ function Replay({ game, market, setGame, setMarket, execute }) {
     </>
   );
 }
-function ReportList({ runs, open, create }) {
-  const [query, setQuery] = useState("");
-  const filtered = runs.filter(r => r.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
-  return <div className="report-list">
-    <div className="simple-heading"><div><h1>Relatórios</h1>
-      <p>Abra um backtest anterior para consultar seus resultados.</p></div>
-      <button className="primary" onClick={create}>Novo backtest</button></div>
-    {!!runs.length && <input aria-label="Buscar relatório" placeholder="Buscar pelo nome…"
-      value={query} onChange={e => setQuery(e.target.value)} />}
-    {!filtered.length ? <Empty title={runs.length ? "Nenhum resultado encontrado" : "Nenhum relatório ainda"}
-      text={runs.length ? "Tente outro nome." : "Execute um backtest para criar seu primeiro relatório."} /> :
-      <div className="table-wrap"><table><thead><tr><th>Nome</th><th>Data</th><th>Resultado</th><th></th></tr></thead>
-        <tbody>{filtered.map(r => <tr key={r.id}><td>{r.name}</td><td>{time(r.created_at)}</td>
-          <td className={tone(r.summary.total_profit_usdc)}>{money(r.summary.total_profit_usdc)}</td>
-          <td><button className="small-btn" onClick={() => open(r.id)}>Abrir</button></td></tr>)}</tbody>
-      </table></div>}
-  </div>;
-}
-
 function App() {
   const [page, setPage] = useState("backtest"),
     [config, setConfig] = useState({ ...DEFAULT }),
     [catalog, setCatalog] = useState(null),
+    [capabilities, setCapabilities] = useState(null),
     [runs, setRuns] = useState([]),
     [report, setReport] = useState(null),
     [busy, setBusy] = useState(false),
@@ -1268,10 +1265,12 @@ function App() {
     const values = await Promise.allSettled([
       api("/catalog"),
       api("/backtests"),
+      api("/form-capabilities"),
     ]);
     if (values[0].status === "fulfilled") setCatalog(values[0].value);
     else setError(values[0].reason.message);
     if (values[1].status === "fulfilled") setRuns(values[1].value);
+    if (values[2].status === "fulfilled") setCapabilities(values[2].value);
     return values[1].status === "fulfilled" ? values[1].value : [];
   }
   useEffect(() => {
@@ -1394,7 +1393,7 @@ function App() {
         )}
         {page === "backtest" && (
           <div className="simple-workspace">
-            <BacktestForm config={config} setConfig={setConfig} catalog={catalog}
+            <BacktestForm config={config} setConfig={setConfig} catalog={catalog} capabilities={capabilities}
               markets={marketOptions(catalog)} run={run} busy={busy}
               reset={() => { setConfig({ ...DEFAULT }); setError(""); setNotice(""); }} />
           </div>
@@ -1421,7 +1420,7 @@ function App() {
                 execute={execute}
               />
             ) : (
-              <ReportList runs={runs} open={open} create={() => setPage("backtest")} />
+              <ReportCards runs={runs} open={open} busy={busy} create={() => setPage("backtest")} />
             )}
           </div>
         )}
