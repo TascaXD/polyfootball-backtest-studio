@@ -12,3 +12,6 @@
 - Navegador integrado não alcançou o servidor local durante esta sessão. Validação visual pendente.
 - Inicializador usa porta alternativa e a origem local é aceita para os arquivos da interface.
 - Reiniciar o servidor local para carregar os novos endpoints após atualização.
+- Arquivo de evidências de mercado em SQLite, com coleta pública Polymarket e importação autorizada Betfair/Layback. Comandos em MARKET_DATA.md.
+- Negócios públicos conciliados por token podem complementar barras. Livro, esportes e odds externas ainda exigem conciliação antes de simulações.
+- Consulta pública Gamma, livro e negócios validada; histórico de uma hora retornou vazio no mercado de teste.

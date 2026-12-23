@@ -186,6 +186,17 @@ def load_archive(directory: Path | str = "data", limit: int | None = None) -> Ar
             ORDER BY p.token_id, p.ts
         """).fetchall():
             candles.setdefault(token, []).append(Candle(*bar))
+    from backend.app.market_archive import trade_candles
     from backend.app.temporal_stats import load_snapshots
+
+    # Só acrescenta minutos sem barra no arquivo original. Não inventa preços ou volume.
+    wanted_tokens = {t for c in contracts for t in (c.token_first, c.token_second)}
+    for token, extra in trade_candles(root / 'market_evidence.sqlite').items():
+        if token not in wanted_tokens:
+            continue
+        existing = candles.setdefault(token, [])
+        occupied = {bar.ts for bar in existing}
+        existing.extend(bar for bar in extra if bar.ts not in occupied)
+        existing.sort(key=lambda bar: bar.ts)
 
     return Archive(games, contracts, candles, statistics=load_snapshots(root / 'statistics.sqlite'))

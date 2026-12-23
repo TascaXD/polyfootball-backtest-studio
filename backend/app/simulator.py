@@ -389,7 +389,8 @@ def simulate(archive: Archive, config: Strategy) -> dict:
               'volume_contracts': volume, 'signal_volume_contracts': reference.volume,
               'exit_price': exit_price, 'exit_reason': exit_reason, 'stake': order.stake, 'shares': order.shares,
               'fees': order.fee + exit_fee, 'payout': payout, 'profit': payout - cost,
-              'price_source': 'POLYMARKET_TAPE_1M', 'execution': 'HYPOTHETICAL',
+              'price_source': ('POLYMARKET_PUBLIC_TRADES' if reference.source == 'POLYMARKET_PUBLIC_TRADES'
+                               else 'POLYMARKET_TAPE_1M'), 'execution': 'HYPOTHETICAL',
               'archive_source': reference.source, 'indicators': entry_indicators,
               'signal_indicators': indicators, 'has_live_stats': bool(observed_stats),
               'statistics_provider': config.statistics_provider if observed_stats else None,

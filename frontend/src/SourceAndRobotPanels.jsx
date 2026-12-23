@@ -58,6 +58,7 @@ export function SourceRegistryPanel({ api }) {
   }, [api]);
   return <details className="form-section">
     <summary>Catálogo de fontes locais</summary>
+    <MarketEvidencePanel api={api} />
     {error && <p role="alert">{error}</p>}
     {data && <>
       <p className="note">{data.summary.fixtures} partidas conciliadas · {data.summary.unresolved} observações pendentes.</p>
@@ -69,6 +70,26 @@ export function SourceRegistryPanel({ api }) {
       <p className="note">Importação local pelo comando descrito em README. A concordância não mede independência.</p>
     </>}
   </details>;
+}
+
+function MarketEvidencePanel({ api }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  async function refresh() {
+    try { setData(await api('/market-evidence')); setError(''); }
+    catch (e) { setError(e.message); }
+  }
+  useEffect(() => { refresh(); }, [api]);
+  return <div className="note">
+    <strong>Evidências de mercado</strong>
+    {error && <p role="alert">{error}</p>}
+    {data && <>
+      <p>{data.records} registros · {data.assets} identificadores</p>
+      {Object.entries(data.kinds).map(([kind, count]) => <p key={kind}>{kind} · {count}</p>)}
+      <p>Preços e negócios não comprovam execução. O arquivo de evidências é separado do simulador.</p>
+    </>}
+    <button type="button" className="small-btn" onClick={refresh}>Atualizar evidências</button>
+  </div>;
 }
 
 function FixtureBrowser({ api }) {

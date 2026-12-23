@@ -20,6 +20,7 @@ from backend.app.coverage import strategy_coverage
 from backend.app.dataset import load_archive
 from backend.app.expectation import evaluate_expectations
 from backend.app.form_capabilities import get_form_capabilities
+from backend.app.market_archive import summary as market_evidence_summary
 from backend.app.presets import presets
 from backend.app.realized import import_history
 from backend.app.realized_history import load_operations, save_operations
@@ -40,6 +41,11 @@ RUNS = DATA / 'runs'
 STRATEGIES = DATA / 'strategies'
 REALIZED = DATA / 'realized'
 app = FastAPI(title='PolyFootball Backtest Studio', version='0.1.0')
+
+
+@app.get('/api/market-evidence')
+def market_evidence():
+    return market_evidence_summary(DATA / 'market_evidence.sqlite')
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=['localhost', '127.0.0.1', '[::1]'])
 
 
