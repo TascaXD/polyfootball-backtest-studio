@@ -459,15 +459,61 @@ function BreakdownTable({ rows, onSelect, query }) {
     </div>
   );
 }
+function Scenarios({ equity }) {
+  const stats = useMemo(() => {
+    const days = new Map();
+    for (const point of equity || []) {
+      const stamp = Date.parse(point.exit_at);
+      if (!Number.isFinite(stamp) || !Number.isFinite(point.profit)) return null;
+      const day = new Date(stamp).toISOString().slice(0, 10);
+      days.set(day, (days.get(day) || 0) + point.profit);
+    }
+    if (days.size < 2) return null;
+    const values = [...days.values()];
+    let seed = 20261218;
+    const profits = [], losses = [];
+    for (let run = 0; run < 1000; run++) {
+      let balance = 0, peak = 0, drawdown = 0;
+      for (let i = 0; i < values.length; i++) {
+        seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+        balance += values[Math.floor(seed / 4294967296 * values.length)];
+        peak = Math.max(peak, balance);
+        drawdown = Math.max(drawdown, peak - balance);
+      }
+      profits.push(balance);
+      losses.push(drawdown);
+    }
+    profits.sort((a, b) => a - b);
+    losses.sort((a, b) => a - b);
+    return { days: days.size, profits, losses };
+  }, [equity]);
+  return <Panel title="Cenários de risco" right={<span className="tag">Monte Carlo · USDC</span>}>
+    {!stats ? <p className="note">São necessários pelo menos dois dias de resultados válidos.</p> : <>
+      <div className="coverage-grid">
+        {[["P/L · 5º percentil", stats.profits[49]], ["P/L · mediana", (stats.profits[499] + stats.profits[500]) / 2],
+          ["P/L · 95º percentil", stats.profits[949]], ["Drawdown diário máximo · 95º percentil", stats.losses[949]]]
+          .map(([label, value]) => <div key={label}><span>{label}</span><strong>{num(value)}</strong></div>)}
+      </div>
+      <p className="note">Em {stats.profits.filter(p => p < 0).length} de 1.000 cenários, o saldo final ficou negativo.
+        Cada cenário sorteia {stats.days} dias com reposição entre os dias com saídas em UTC. A simulação preserva o resultado
+        de cada dia, ignora oscilações intradiárias e usa semente fixa 20261218. Amostras pequenas limitam a análise.
+        Essa frequência não prevê a chance de perda futura.</p>
+    </>}
+  </Panel>;
+}
+
 function Operations({ rows, onReplay }) {
   const [query, setQuery] = useState("");
   const [result, setResult] = useState("all");
   const [sort, setSort] = useState("time");
+  const [reason, setReason] = useState("");
+  const reasons = [...new Set((rows || []).map(o => o.exit_reason).filter(Boolean))];
   const items = useMemo(
     () =>
       [...(rows || [])]
         .filter(
           (o) =>
+            (!reason || o.exit_reason === reason) &&
             `${o.game} ${o.market} ${o.score} ${o.selection}`
               .toLowerCase()
               .includes(query.toLowerCase()) &&
@@ -481,9 +527,10 @@ function Operations({ rows, onReplay }) {
         .sort((a, b) =>
           sort === "profit"
             ? b.profit - a.profit
+            : sort === "loss" ? a.profit - b.profit
             : String(a.entry_at).localeCompare(String(b.entry_at)),
         ),
-    [rows, query, result, sort],
+    [rows, query, result, sort, reason],
   );
   return (
     <>
@@ -504,6 +551,10 @@ function Operations({ rows, onReplay }) {
           <option value="red">Reds</option>
           <option value="void">Neutros</option>
         </select>
+        <select aria-label="Motivo da saída" value={reason} onChange={e => setReason(e.target.value)}>
+          <option value="">Todas as saídas</option>
+          {reasons.map(key => <option key={key} value={key}>{exitLabels[key] || key}</option>)}
+        </select>
         <select
           aria-label="Ordenar"
           value={sort}
@@ -511,14 +562,19 @@ function Operations({ rows, onReplay }) {
         >
           <option value="time">Cronológico</option>
           <option value="profit">Maior lucro</option>
+          <option value="loss">Maior prejuízo</option>
         </select>
-        <span className="muted">{items.length} operações</span>
+        <span className="muted">{items.length} de {rows?.length ?? 0} operações · P/L {num(items.reduce((sum, op) => sum + op.profit, 0))} USDC</span>
+        {(query || reason || result !== "all" || sort !== "time") && <button className="plain" onClick={() => {
+          setQuery(""); setReason(""); setResult("all"); setSort("time");
+        }}>Limpar filtros</button>}
       </div>
       <div className="table-wrap">
         <table className="operations">
           <thead>
             <tr>
               <th>Entrada UTC</th>
+              <th>Saída UTC</th>
               <th>Partida</th>
               <th>Min. sinal → entrada</th>
               <th>Placar</th>
@@ -536,6 +592,7 @@ function Operations({ rows, onReplay }) {
             {items.map((o, i) => (
               <tr key={i}>
                 <td>{time(o.entry_at)}</td>
+                <td>{time(o.exit_at)}</td>
                 <td>{o.game}</td>
                 <td>
                   {o.signal_minute ?? "—"} → {o.minute}'
@@ -729,6 +786,7 @@ function Report({ r, onReplay, execute }) {
           ["breakdown", "Análise por faixa"],
           ["cross", "Cruzamento"],
           ["ops", "Operações"],
+          ["risk", "Cenários de risco"],
           ["coverage", "Cobertura"],
         ].map(([k, l]) => (
           <button
@@ -905,6 +963,7 @@ function Report({ r, onReplay, execute }) {
           <Operations rows={shown.operations} onReplay={onReplay} />
         </Panel>
       )}
+      {tab === "risk" && <Scenarios equity={shown.equity} />}
       {tab === "coverage" && (
         <Panel title="Cobertura e limitações">
           <div className="coverage-grid">
@@ -1397,10 +1456,17 @@ function App() {
           <div className="simple-workspace">
             <div className="toolbar" aria-label="Base de dados">
               <button className={universe === 'polymarket' ? 'primary' : 'secondary'}
-                onClick={() => setUniverse('polymarket')}>Polymarket em jogo</button>
+                aria-pressed={universe === 'polymarket'}
+                onClick={() => setUniverse('polymarket')}>Polymarket em jogo · {num(catalog?.games, 0)} jogos</button>
               <button className={universe === 'pregame' ? 'primary' : 'secondary'}
-                onClick={() => setUniverse('pregame')}>Pré-jogo · Football-Data</button>
+                aria-pressed={universe === 'pregame'}
+                onClick={() => setUniverse('pregame')}>Pré-jogo · Football-Data · {num(catalog?.pregame?.games, 0)} jogos</button>
             </div>
+            {catalog && universe === 'polymarket' && <p className="note">
+              {catalog.period?.map(day => day.split("-").reverse().join("/")).join(" a ")} · {num(catalog.contracts, 0)} contratos · {num(catalog.candles, 0)} barras de preço.
+              {" "}{num(catalog.trade_bars || 0, 0)} barras adicionais de negócios públicos.
+              {" "}Entradas e saídas simuladas, sem confirmação de liquidez histórica.
+            </p>}
             {universe === 'pregame' ? <PregamePanel api={api} inventory={catalog?.pregame} /> :
             <BacktestForm config={config} setConfig={setConfig} catalog={catalog} capabilities={capabilities}
               markets={marketOptions(catalog)} run={run} busy={busy}
@@ -1415,6 +1481,7 @@ function App() {
                   className="secondary"
                   onClick={() => {
                     setConfig({ ...DEFAULT, ...report.config });
+                    setUniverse("polymarket");
                     setPage("backtest");
                   }}
                 >
