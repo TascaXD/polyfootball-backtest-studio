@@ -217,10 +217,10 @@ def recent_trades(client, condition, limit=100, cursor=None):
     return data
 
 
-def fetch_trades(client, database, condition, limit=100, pages=1):
+def fetch_trades(client, database, condition, limit=100, pages=1, cursor=None):
     if not 1 <= pages <= 20:
         raise ValueError('Use de 1 a 20 páginas por execução')
-    cursor, seen, inserted = None, set(), 0
+    seen, inserted = {cursor}, 0
     for index in range(pages):
         value = recent_trades(client, condition, limit, cursor)
         now = datetime.now(UTC).isoformat()

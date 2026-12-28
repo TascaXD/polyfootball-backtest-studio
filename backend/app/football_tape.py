@@ -29,7 +29,7 @@ def collect(root, market, budget):
                 cursors[asset] = cursor
     queue = sorted((key for key in contracts if key not in cursors or cursors[key]),
                    key=lambda key: key in cursors)
-    result = dict(contracts=len(contracts), pending=len(queue), pages=0, rows=0)
+    result = {'contracts': len(contracts), 'pending': len(queue), 'pages': 0, 'rows': 0}
     with httpx.Client(trust_env=False) as client:
         for key in queue[:budget]:
             contract = contracts[key]

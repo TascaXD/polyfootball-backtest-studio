@@ -77,6 +77,29 @@ MARKETS = (
 )
 
 
+def _link_fixtures(conn):
+    # The provider alternates both spellings even within a single event.
+    # Keep the raw question for audit and normalize only the matching key.
+    conn.execute("""
+        CREATE TEMP MACRO fixture_key(label) AS
+            replace(label, 'Bosnia-Herzegovina', 'Bosnia and Herzegovina')
+    """)
+    conn.execute("""
+        CREATE TEMP TABLE linked AS
+        WITH fixtures AS (
+            SELECT game_id, home_team, away_team, min(ts_recv_ns) AS first_ns
+            FROM s GROUP BY ALL
+        ), candidates AS (
+            SELECT f.*, e.event_id, e.slug, fixture_key(e.title) AS title,
+                count(*) OVER (PARTITION BY f.game_id) AS n,
+                count(*) OVER (PARTITION BY e.event_id) AS fixture_count
+            FROM fixtures f JOIN e
+              ON lower(fixture_key(e.title)) = lower(fixture_key(f.home_team || ' vs. ' || f.away_team))
+             AND abs(epoch(try_cast(e.end_time AS timestamptz)) - first_ns / 1e9) < 7200
+        ) SELECT * FROM candidates WHERE n=1 AND fixture_count=1 ORDER BY first_ns, game_id
+    """)
+
+
 def load_archive(directory: Path | str = "data", limit: int | None = None) -> Archive:
     """Link unambiguous exact fixtures; preserve source timestamps and token identifiers."""
     root = Path(directory)
@@ -92,19 +115,10 @@ def load_archive(directory: Path | str = "data", limit: int | None = None) -> Ar
                 else conn.read_csv(path, all_varchar=True)
             )
             relation.create_view(alias)
-        conn.execute("""
-            CREATE TEMP TABLE linked AS
-            WITH fixtures AS (
-                SELECT game_id, home_team, away_team, min(ts_recv_ns) AS first_ns
-                FROM s GROUP BY ALL
-            ), candidates AS (
-                SELECT f.*, e.event_id, e.slug, e.title,
-                    count(*) OVER (PARTITION BY f.game_id) AS n
-                FROM fixtures f JOIN e
-                  ON lower(e.title) = lower(f.home_team || ' vs. ' || f.away_team)
-                 AND abs(epoch(try_cast(e.end_time AS timestamptz)) - first_ns / 1e9) < 7200
-            ) SELECT * FROM candidates WHERE n=1 ORDER BY first_ns, game_id
-        """)
+        _link_fixtures(conn)
+        from .worldcup import extend_fixtures
+
+        extend_fixtures(conn, root)
         if limit is not None:
             if limit < 1:
                 raise ValueError("O limite deve ser positivo")
@@ -117,7 +131,7 @@ def load_archive(directory: Path | str = "data", limit: int | None = None) -> Ar
                     '^[0-9]+') AS integer), s.period,
                 try_cast(split_part(s.score, '-', 1) AS integer),
                 try_cast(split_part(s.score, '-', 2) AS integer), s.live
-            FROM s JOIN linked l USING(game_id)
+            FROM combined_states s JOIN linked l USING(game_id)
             ORDER BY s.game_id, s.ts_recv_ns
         """).fetchall()
         grouped: dict[str, list[Snapshot]] = {}
@@ -128,7 +142,9 @@ def load_archive(directory: Path | str = "data", limit: int | None = None) -> Ar
         games = {key: Game(key, titles[key], values[0].ts, tuple(values))
                  for key, values in grouped.items()}
         contracts = [Contract(*row) for row in conn.execute("""
-            WITH selected AS (
+            WITH market_keys AS (
+                SELECT * EXCLUDE (question), question AS raw_question, fixture_key(question) AS question FROM m
+            ), selected AS (
                 SELECT cast(l.game_id AS varchar) AS game_id, m.*,
                     CASE
                       WHEN starts_with(m.question, l.title) AND regexp_full_match(
@@ -147,8 +163,8 @@ def load_archive(directory: Path | str = "data", limit: int | None = None) -> Ar
                       WHEN m.question = 'Will ' || l.title || ' end in a draw?' THEN 'MATCH_ODDS_DRAW'
                     END AS market
                 FROM linked l JOIN e ON e.slug IN (l.slug, l.slug || '-more-markets')
-                JOIN m ON m.event_id = e.event_id
-            ) SELECT m.market_id, m.game_id, m.market, m.question, m.condition_id,
+                JOIN market_keys m ON m.event_id = e.event_id
+            ) SELECT m.market_id, m.game_id, m.market, m.raw_question, m.condition_id,
                 m.yes_token_id, m.no_token_id,
                 json_extract_string(o.outcome_labels, '$[0]'),
                 json_extract_string(o.outcome_labels, '$[1]'),
@@ -191,7 +207,14 @@ def load_archive(directory: Path | str = "data", limit: int | None = None) -> Ar
 
     # Só acrescenta minutos sem barra no arquivo original. Não inventa preços ou volume.
     wanted_tokens = {t: games[c.game_id] for c in contracts for t in (c.token_first, c.token_second)}
-    for token, extra in trade_candles(root / 'market_evidence.sqlite').items():
+    tape = trade_candles(root / 'market_evidence.sqlite')
+    if limit is None and tape:
+        from .worldcup_finals import attach
+        with duckdb.connect() as finals:
+            finals.execute("SET TimeZone='UTC'")
+            finals.read_parquet(str(root / REQUIRED['s'])).create_view('s')
+            attach(finals, root, games, contracts, candles, tape)
+    for token, extra in tape.items():
         if token not in wanted_tokens:
             continue
         existing = candles.setdefault(token, [])

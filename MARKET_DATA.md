@@ -1,5 +1,23 @@
 # Dados de mercado
 
+## Copa 2026 e relógio de jogo
+
+O arquivo opcional [OpenFootball](https://raw.githubusercontent.com/openfootball/worldcup.json/master/2026/worldcup.json)
+em `data/wc_open.json` complementa a Copa quando faltam estados esportivos. Exige
+mandante, visitante, início UTC coincidente e gols compatíveis com HT e FT.
+O relógio reconstruído presume intervalo de 15 minutos, ignora o tempo extra
+e não comprova quando cada gol foi recebido. Use o filtro de relógio observado
+para excluir essas partidas. As barras de preço continuam vindo do mercado.
+
+`python -m backend.app.worldcup_finals` retoma até dez páginas por mercado
+1X2 dos dois últimos jogos. Os preços são parciais. O contador de jogos
+indica presença de preços em algum mercado, sem garantir uma entrada.
+
+`python -m backend.app.book_depth livro.json BUY 10 0.55` calcula o consumo
+hipotético de até dez contratos ao limite de 0,55 num snapshot de bids/asks.
+Informe listas de níveis com price e size. O cálculo bruto não inclui taxas,
+fila ou latência e não transforma deltas ou barras em livro histórico.
+
 Execute os comandos no `cmd.exe` na raiz do projeto. Substitua os identificadores e datas pelos valores públicos desejados. Os arquivos ficam em `data/`, fora do Git.
 
 ## Polymarket

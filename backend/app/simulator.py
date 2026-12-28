@@ -39,6 +39,7 @@ class Strategy(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False, extra='forbid')
     name: str = 'Over 0.5 HT · controle'
     market: str = 'OVER_0_5_HT'
+    observed_clock_only: bool = False
     side: Literal['BACK', 'LAY'] = 'BACK'
     min_minute: int = Field(15, ge=1, le=90)
     max_minute: int = Field(30, ge=1, le=90)
@@ -161,6 +162,8 @@ def _eligible_games(archive: Archive, config: Strategy):
     if (config.include_leagues and league not in config.include_leagues) or league in config.exclude_leagues:
         return games
     for game in sorted(archive.games.values(), key=lambda g: (g.start, g.game_id)):
+        if config.observed_clock_only and game.game_id.startswith('-'):
+            continue
         date = game.start.date().isoformat()
         if (config.start_date and date < config.start_date) or (config.end_date and date > config.end_date):
             continue
@@ -391,6 +394,7 @@ def simulate(archive: Archive, config: Strategy) -> dict:
               'fees': order.fee + exit_fee, 'payout': payout, 'profit': payout - cost,
               'price_source': ('POLYMARKET_PUBLIC_TRADES' if reference.source == 'POLYMARKET_PUBLIC_TRADES'
                                else 'POLYMARKET_TAPE_1M'), 'execution': 'HYPOTHETICAL',
+              'clock_source': 'OpenFootball' if game.game_id.startswith('-') else 'observed',
               'archive_source': reference.source, 'indicators': entry_indicators,
               'signal_indicators': indicators, 'has_live_stats': bool(observed_stats),
               'statistics_provider': config.statistics_provider if observed_stats else None,
@@ -406,6 +410,9 @@ def simulate(archive: Archive, config: Strategy) -> dict:
         limitations.append('Nenhum provedor de estatísticas temporais selecionado com dados disponíveis.')
     else:
         limitations.append('Estatísticas dependem da cobertura e disponibilidade temporal do provedor selecionado.')
-    return {'config': config.model_dump(), 'source': archive.source, 'coverage': counts,
+    source = archive.source
+    if any(g.game_id.startswith('-') for g in games):
+        source += ' · inclui relógios estimados OpenFootball'
+    return {'config': config.model_dump(), 'source': source, 'coverage': counts,
             'operations': sorted(operations, key=lambda op: (op['exit_at'], op['game_id'])),
             'limitations': limitations}

@@ -109,6 +109,8 @@ def get_form_capabilities():
                        'Compara os nomes dos times em qualquer mando.', 'teams', 'exclude_teams'),
                 _field('team_side', 'Mando dos times', 'unavailable',
                        'Ainda não existe filtro separado para mandante e visitante.'),
+                _field('clock_filter', 'Relógio observado', 'supported',
+                       'Exclui partidas reconstruídas por minuto no backtest.', 'observed_clock_only'),
                 _field('league_list', 'Incluir ou excluir competições', 'partial',
                        'O arquivo do simulador abrange a Copa do Mundo 2026.',
                        'include_leagues', 'exclude_leagues'),

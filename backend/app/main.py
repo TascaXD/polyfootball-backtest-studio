@@ -196,6 +196,7 @@ def catalog():
     return {'source': a.source, 'statistics_providers': sorted({s.provider for s in a.statistics}),
             'statistics_fields': {provider: sorted(fields) for provider, fields in statistic_fields.items()},
             'games': len(a.games), 'contracts': len(a.contracts),
+            'modeled_games': sum(key.startswith('-') for key in a.games),
             'trade_bars': sum(bar.source == 'POLYMARKET_PUBLIC_TRADES'
                               for bars in a.candles.values() for bar in bars),
             'candles': sum(len(b) for b in a.candles.values()), 'markets': sorted({c.market for c in a.contracts}),

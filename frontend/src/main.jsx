@@ -593,7 +593,7 @@ function Operations({ rows, onReplay }) {
               <tr key={i}>
                 <td>{time(o.entry_at)}</td>
                 <td>{time(o.exit_at)}</td>
-                <td>{o.game}</td>
+                <td>{o.game}{o.clock_source === 'OpenFootball' && <small> · relógio estimado</small>}</td>
                 <td>
                   {o.signal_minute ?? "—"} → {o.minute}'
                 </td>
@@ -1465,6 +1465,12 @@ function App() {
             {catalog && universe === 'polymarket' && <p className="note">
               {catalog.period?.map(day => day.split("-").reverse().join("/")).join(" a ")} · {num(catalog.contracts, 0)} contratos · {num(catalog.candles, 0)} barras de preço.
               {" "}{num(catalog.trade_bars || 0, 0)} barras adicionais de negócios públicos.
+              {catalog.modeled_games > 0 && <label style={{display:"block"}}>
+                <input type="checkbox" checked={!!config.observed_clock_only}
+                  onChange={e => setConfig({...config, observed_clock_only:e.target.checked})} />
+                {" "}Usar só os {catalog.games - catalog.modeled_games} jogos com relógio observado.
+                {" "}Nos outros {catalog.modeled_games}, o horário dos gols é estimado por minuto (OpenFootball).
+              </label>}
               {" "}Entradas e saídas simuladas, sem confirmação de liquidez histórica.
             </p>}
             {universe === 'pregame' ? <PregamePanel api={api} inventory={catalog?.pregame} /> :
